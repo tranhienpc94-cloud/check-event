@@ -187,10 +187,11 @@ const codeTokens = s => normName(s).split(' ').filter(t => t.length >= 4 && /[a-
 function push(map, k, v){ if(!k) return; (map[k] = map[k] || []).push(v); }
 
 function build(data){
-  const d = {chia: data.chia, chiaByImei:{}, chiaByJob:{}, tonByJob:{}, tonByImei:{}};
+  const d = {chia: data.chia, chiaByImei:{}, chiaByJob:{}, tonByJob:{}, tonByImei:{}, stTotal:{}};
   data.chia.forEach(r => {
     r._n = normName(r.tenSP);
     const q = parseInt(String(r.sl || '').replace(/[^\d]/g, ''), 10); r.qty = q > 0 ? q : 1;
+    d.stTotal[r.maST] = (d.stTotal[r.maST] || 0) + r.qty;          // tổng SL lệnh chia về từng ST
     const im = normCode(r.imei);
     if (im){ push(d.chiaByImei, im, r); push(d.chiaByJob, normCode(r.job), r); }   // dòng không IMEI dùng job chung → chỉ tra theo model
   });
@@ -315,6 +316,7 @@ function render(r){
     const x = r.rows[0];
     h = `<div class="card ok"><div class="big">✔ CÓ LỆNH CHIA</div>
       <div class="st">${esc(x.maST)} – ${esc(x.tenST)}</div>
+      <div class="okx">${stBox(x.maST, null)}</div>
       ${kv([['Tên sản phẩm', x.tenSP], ['Nhóm hàng', x.nhom], ['Mã Job', r.job || x.job], ['IMEI', r.imei || x.imei], ['Khớp theo', r.by]])}
       ${r.rows.length > 1 ? '<div class="list"><b>⚠ Có ' + r.rows.length + ' dòng lệnh chia:</b>' + r.rows.map(y => `<div>${esc(y.maST)} – ${esc(y.tenST)} · ${esc(y.job)}</div>`).join('') + '</div>' : ''}
     </div>`;
@@ -328,11 +330,15 @@ function render(r){
     callServer('logScan', {type:'warn', code:r.code, job:r.ton.job, imei:'', model:r.ton.model, key:r.key, cands:cands})
       .then(res => {
         const html = `<div class="code">Mã quét: <b>${esc(r.code)}</b></div>` + warnCard(r, res);
-        hEntry.html = html; hEntry.st = res.full ? 'ĐỦ SL' : res.st.maST; hEntry.type = res.full ? 'bad' : 'warn'; saveHist();
+        hEntry.html = html; hEntry.st = res.full ? 'ĐỦ LỆNH' : res.dup ? 'TRÙNG JOB' : res.st.maST; hEntry.type = res.full || res.dup ? 'bad' : 'warn'; saveHist();
         if (normCode(lastCode) !== r.code) return;           // đã bắn mã khác
         $('res').innerHTML = html;
-        feedback(res.full ? 'bad' : 'warn');
-        announce(!res.full, res.st && res.st.maST, r.code, cam);
+        feedback(res.full || res.dup ? 'bad' : 'warn');
+        if (res.full){ if (cam || fromCam || contOn()) say('Đủ lệnh, không chia thêm'); liveNote('bad', '✔ ĐỦ LỆNH – KHÔNG CHIA THÊM', r.code); }
+        else announce(true, res.st && res.st.maST, r.code, cam);
+        const tot = res.st ? DB.stTotal[res.st.maST] || 0 : 0;
+        if (res.dup){ sayMore('Trùng job', cam); liveNote('bad', '⚠ TRÙNG JOB – ST ' + (res.st ? res.st.maST : ''), r.code); }
+        else if (!res.full && tot && res.done >= tot){ sayMore('Đủ lệnh S T ' + spell(res.st.maST), cam); liveNote('ok', '✔ ĐỦ LỆNH – ST ' + res.st.maST, r.code); }
       })
       .catch(err => { $('res').insertAdjacentHTML('beforeend', '<div class="err">Không ghi nhận được lượt bắn (' + esc(err && err.message || err) + '). Bắn lại mã này.</div>'); feedback('bad');
         if (contOn()){ say('Lỗi, quét lại'); $('live').className = 'bad'; $('live').innerHTML = 'LỖI GHI NHẬN – QUÉT LẠI<small>' + esc(r.code) + '</small>'; camLast = ''; } });
@@ -345,12 +351,43 @@ function render(r){
     </div>`;
   }
   $('res').innerHTML = `<div class="code">Mã quét: <b>${esc(r.code)}</b></div>` + h;
-  addHist(r);
+  const hEntry = addHist(r), cam = fromCam;
   feedback(r.type);
   const x = r.rows ? r.rows[0] : {}, t = r.ton || {};
   announce(r.type === 'ok', x.maST, r.code);
   callServer('logScan', {type:r.type, code:r.code, job:r.job, imei:r.imei, model:t.model || x.tenSP || '',
-    label: r.type === 'ok' ? 'CÓ LỆNH CHIA' : 'KHÔNG CÓ LỆNH CHIA EVENT', maST:x.maST || '', tenST:x.tenST || ''}).catch(() => {});
+    label: r.type === 'ok' ? 'CÓ LỆNH CHIA' : 'KHÔNG CÓ LỆNH CHIA EVENT', maST:x.maST || '', tenST:x.tenST || ''})
+    .then(res => {
+      if (!res) return;
+      const tot = DB.stTotal[x.maST] || 0, full = r.type === 'ok' && tot && res.done >= tot;
+      const same = normCode(lastCode) === r.code, box = $('res').querySelector('.okx');
+      if (r.type === 'ok' && same && box) box.innerHTML = stBox(x.maST, res);
+      if (res.dup && same) $('res').querySelector('.card').insertAdjacentHTML('afterbegin', '<div class="alarm">⚠ TRÙNG JOB – job này đã bắn trước đó' + (r.type === 'ok' ? ', không đếm thêm' : '') + '</div>');
+      if (same) hEntry.html = $('res').innerHTML;
+      if (res.dup){ hEntry.st = 'TRÙNG JOB'; hEntry.type = 'bad'; }
+      else if (full) hEntry.st = 'ĐỦ LỆNH ' + x.maST;
+      saveHist();
+      if (!same) return;
+      if (res.dup){ feedback('bad'); sayMore('Trùng job', cam); liveNote('bad', '⚠ TRÙNG JOB', r.code); }
+      else if (full){ sayMore('Đủ lệnh S T ' + spell(x.maST), cam); liveNote('ok', '✔ ĐỦ LỆNH – ST ' + x.maST, r.code); }
+    }).catch(() => {});
+}
+
+/* Ô số lượng về ST: tổng SL lệnh chia về ST / số job đã bắn về ST; bắn đủ → ĐỦ LỆNH */
+function stBox(maST, res){
+  const tot = DB.stTotal[maST] || 0, done = res ? res.done : null;
+  return (res && tot && done >= tot ? `<div class="alarm" style="background:#15803d">✔ ĐỦ LỆNH – ST ${esc(maST)} đã đủ ${tot} sản phẩm</div>` : '') +
+    `<div class="qty"><div><small>SL về ST</small><b>${tot}</b></div><div><small>Đã bắn</small><b>${res ? esc(done) : '…'}</b></div></div>`;
+}
+/* Đọc thêm câu sau câu báo ST (không cắt câu đang đọc) */
+function sayMore(t, cam){
+  if (!(cam || fromCam || contOn())) return;
+  try{ const s = window.speechSynthesis; if (!s) return; const u = new SpeechSynthesisUtterance(t); u.lang = 'vi-VN'; u.rate = 1.05;
+    const v = s.getVoices().find(x => /^vi/i.test(x.lang)); if (v) u.voice = v; s.speak(u); }catch(e){}
+}
+function liveNote(cls, txt, code){
+  if (!contOn()) return;
+  $('live').className = cls; $('live').innerHTML = esc(txt) + '<small>' + esc(code) + '</small>';
 }
 
 /* Thẻ xanh da trời: máy KHÔNG IMEI có lệnh chia, kèm SL chia / SL đã bắn */
@@ -359,12 +396,15 @@ function warnCard(r, res){
   const st = res ? res.st : r.cands[0];
   const qtyTxt = c => sc ? `${sc[c.maST] || 0}/${c.qty}` : `…/${c.qty}`;
   let top = '';
-  if (res && res.full) top = `<div class="alarm">ĐÃ BẮN ĐỦ SỐ LƯỢNG CHIA – KHÔNG CHIA THÊM</div>`;
-  else if (res && res.dup) top = `<div class="note">Job này đã bắn trước đó → vẫn chia về ST dưới đây (không đếm thêm)</div>`;
+  if (res && res.full) top = `<div class="alarm">✔ ĐỦ LỆNH – ĐÃ BẮN ĐỦ SỐ LƯỢNG CHIA MODEL NÀY, KHÔNG CHIA THÊM</div>`;
+  else if (res && res.dup) top = `<div class="alarm">⚠ TRÙNG JOB – job này đã bắn trước đó, không đếm thêm (vẫn thuộc ST dưới đây)</div>`;
   const cur = (!res || !res.full) && st ? r.cands.find(c => c.maST === st.maST) || st : null;
+  const tot = cur ? DB.stTotal[cur.maST] || 0 : 0;
   return `<div class="card warn"><div class="big">SP KHÔNG IMEI CÓ LỆNH EVENT</div>${top}
     ${cur ? `<div class="st">${esc(cur.maST)} – ${esc(cur.tenST)}</div>
-      <div class="qty"><div><small>SL chia</small><b>${esc(cur.qty)}</b></div><div><small>Đã bắn</small><b>${sc ? esc(sc[cur.maST] || 0) : '…'}</b></div></div>` : ''}
+      ${res && !res.dup && tot && res.done >= tot ? `<div class="alarm" style="background:#15803d">✔ ĐỦ LỆNH – ST ${esc(cur.maST)} đã đủ ${tot} sản phẩm</div>` : ''}
+      <div class="qty"><div><small>SL model</small><b>${esc(cur.qty)}</b></div><div><small>Đã bắn</small><b>${sc ? esc(sc[cur.maST] || 0) : '…'}</b></div>
+        <div><small>Cả ST</small><b>${res ? esc(res.done) : '…'}/${tot}</b></div></div>` : ''}
     ${kv([['Model', t.model], ['Mã ST', cur ? cur.maST : ''], ['Tên ST', cur ? cur.tenST : ''], ['Mã Job', t.job]])}
     ${r.cands.length > 1 || (res && res.full) ? '<div class="list"><b>Lệnh chia model này (đã bắn / SL chia):</b>' + r.cands.map(c => `<div>${esc(c.maST)} – ${esc(c.tenST)}: <b>${esc(qtyTxt(c))}</b></div>`).join('') + '</div>' : ''}
     ${res ? '' : '<div class="list">Đang ghi nhận lượt bắn…</div>'}
@@ -393,15 +433,15 @@ function feedback(type){
 }
 
 /* ---------- Lịch sử ---------- */
-/* Bắn Event: lưu 100 lượt gần nhất. Check hàng: lịch sử RIÊNG, chỉ giữ 15 lượt gần nhất trên máy
+/* Bắn Event: lưu 50 job gần nhất trên máy (và ghi mã job vào cột A sheet BẮN – file BẮN HÀNG EVENT). Check hàng: lịch sử RIÊNG, chỉ giữ 15 lượt gần nhất trên máy
    (bắn tiếp thì lượt cũ nhất tự mất), không ghi gì lên sheet. */
 let HIST = [], HISTC = [];
-try{ HIST = JSON.parse(localStorage.getItem('banEventHist') || '[]'); }catch(e){}
+try{ HIST = JSON.parse(localStorage.getItem('banEventHist') || '[]').slice(0, 50); }catch(e){}
 try{ HISTC = JSON.parse(localStorage.getItem('banCheckHist') || '[]'); }catch(e){}
 const histList = () => MODE === 'check' ? HISTC : HIST;
 function drawHist(){
   const lab = {ok:'Có lệnh', warn:'Không IMEI', bad:'KHÔNG LỆNH'};
-  $('histTitle').textContent = MODE === 'check' ? 'Lịch sử check hàng tồn (15 mã gần nhất)' : 'Lịch sử check event';
+  $('histTitle').textContent = MODE === 'check' ? 'Lịch sử check hàng tồn (15 mã gần nhất)' : 'Lịch sử check event (50 job gần nhất)';
   $('hist').innerHTML = histList().map((x, i) => `<button type="button" class="h ${esc(x.type)}" data-i="${i}"><span class="c">${esc(x.code)}</span><span>${esc(x.st || lab[x.type])}</span><span class="t">${esc(x.day ? x.day + ' ' : '')}${esc(x.time)}</span></button>`).join('') || '<div class="load">Chưa có</div>';
 }
 /* Bấm 1 dòng lịch sử → hiện lại đúng thông tin của lượt quét đó (không ghi nhận/đếm thêm) */
@@ -417,7 +457,7 @@ function addHist(r){
   const h = {code:r.code, type:r.type, st: r.st != null ? r.st : (r.type !== 'bad' ? r.rows[0].maST : ''), time: now.toTimeString().slice(0,8),
     day: p(now.getDate()) + '/' + p(now.getMonth() + 1), html: $('res').innerHTML};
   if (MODE === 'check'){ HISTC.unshift(h); HISTC = HISTC.slice(0, 15); }
-  else { HIST.unshift(h); HIST = HIST.slice(0, 100); }
+  else { HIST.unshift(h); HIST = HIST.slice(0, 50); }
   saveHist();
   return h;
 }
