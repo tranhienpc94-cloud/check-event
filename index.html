@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#123c69">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CHECK EVENT">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<script>
+/* App cài trên điện thoại: thay google.script.run bằng gọi API Apps Script (cùng Google Sheet) */
+(function(){
+  var API = 'https://script.google.com/macros/s/AKfycbyqcfh8VirOoyH6t47KEKYiGQRDt9wBFClbr_uaTTQzdJwh9F_5PcjMukWMt_kld9HpDw/exec';
+  function call(fn, arg){
+    var p = fn === 'getData'
+      ? fetch(API + '?api=data&t=' + Date.now())
+      : fetch(API, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({fn: fn, arg: arg})});
+    return p.then(function(r){ if (!r.ok) throw new Error('Lỗi mạng ' + r.status); return r.json(); })
+            .then(function(j){ if (j && j.error) throw new Error(j.error); return j ? j.result : null; });
+  }
+  function runner(ok, no){
+    return new Proxy({}, {get: function(_, k){
+      if (k === 'withSuccessHandler') return function(f){ return runner(f, no); };
+      if (k === 'withFailureHandler') return function(f){ return runner(ok, f); };
+      return function(arg){ call(k, arg).then(function(v){ ok && ok(v); }, function(e){ no && no(e); }); };
+    }});
+  }
+  window.google = {script: {get run(){ return runner(); }}};
+  if ('serviceWorker' in navigator) window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
+})();
+</script>
+
+<title>CHECK EVENT</title>
+<style>
+:root{--bg:#f2f4f3;--card:#fff;--ink:#141917;--mute:#5d6762;--line:#d9dedb;
+--ok:#0b8a4a;--okbg:#e3f6ec;--warn:#0277bd;--warnbg:#4fc3f7;--bad:#c8102e;--badbg:#ffe2e5;--pri:#123c69}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+header{background:var(--pri);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header h1{font-size:20px;margin:0;flex:1}
+#info{font-size:13px;opacity:.85;width:100%}
+main{max-width:720px;margin:0 auto;padding:14px 16px 40px}
+.bar{display:flex;gap:8px}
+#code{flex:1;font-size:20px;padding:12px 14px;border:2px solid var(--pri);border-radius:10px;background:var(--card);color:var(--ink);font-weight:600;letter-spacing:.5px}
+#code:focus{outline:3px solid #5b9bd5}
+button{font:600 16px inherit;font-family:inherit;min-height:48px;padding:0 16px;border-radius:10px;border:0;background:var(--pri);color:#fff;cursor:pointer}
+button.ghost{background:var(--card);color:var(--pri);border:2px solid var(--pri)}
+button:disabled{opacity:.5}
+.tools{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.tools button,.tools .btn{flex:1 1 140px}
+.btn{display:flex;align-items:center;justify-content:center;font-weight:700;min-height:48px;padding:0 16px;border-radius:10px;background:var(--pri);color:#fff;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.btn:active{opacity:.8}
+.picks{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+.pk{background:var(--card);color:var(--pri);border:2px solid var(--pri);font-size:18px;letter-spacing:.5px;text-align:left}
+.btn.ghost{background:var(--card);color:var(--pri);border:2px solid var(--pri)}
+#cam{margin-top:12px;display:none;border-radius:12px;overflow:hidden;background:#000}
+#cam.on{display:block}
+#cam video{width:100%!important;display:block}
+.busy{padding:16px;text-align:center;font-weight:700;color:var(--pri);background:var(--card);border-radius:12px;border:2px dashed var(--pri)}
+#res{margin-top:14px}
+.card{border-radius:14px;padding:16px;background:var(--card);border:3px solid var(--line)}
+.card .big{font-size:26px;font-weight:800;line-height:1.15;margin-bottom:10px}
+.card.ok{border-color:var(--ok);background:var(--okbg)}.card.ok .big{color:var(--ok)}
+.card.warn{border-color:var(--warn);background:var(--warnbg);color:#06233a}.card.warn .big{color:#06233a}
+.card.warn .kv span,.card.warn .list{color:#0b3550}
+.card.bad{border-color:var(--bad);background:var(--bad);color:#fff}.card.bad .big{color:#fff;font-size:28px}
+.card.bad .kv span{color:#ffe2e5}
+.qty{display:flex;gap:10px;margin:0 0 12px}
+.qty div{flex:1;background:rgba(255,255,255,.55);border-radius:10px;padding:8px 12px;text-align:center}
+.qty small{display:block;font-size:13px;font-weight:600}.qty b{font-size:34px;line-height:1.1}
+.alarm{background:var(--bad);color:#fff;font-weight:800;font-size:18px;padding:10px 12px;border-radius:8px;margin-bottom:10px}
+.note{background:rgba(255,255,255,.6);font-weight:600;padding:8px 10px;border-radius:8px;margin-bottom:8px;font-size:14px}
+.st{font-size:22px;font-weight:800;margin:4px 0 8px}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 10px;font-size:16px}
+.kv span{color:var(--mute)}.kv b{word-break:break-word}
+.code{font-size:14px;margin-bottom:8px;opacity:.8;word-break:break-all}
+.list{margin-top:8px;font-size:15px}.list div{padding:6px 0;border-top:1px dashed rgba(0,0,0,.2)}
+.empty{color:var(--mute);text-align:center;padding:30px 10px;border:2px dashed var(--line);border-radius:14px}
+h2{font-size:15px;color:var(--mute);margin:22px 0 8px;display:flex;justify-content:space-between}
+#hist{display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-right:2px}
+#hist .h{width:100%;min-height:44px;font:inherit;font-size:14px;color:var(--ink);text-align:left;cursor:pointer;border-top:0;border-right:0;border-bottom:0;flex:none}
+#hist .h:active{background:#e6ecf3}
+.replay{background:#123c69;color:#fff;font-weight:700;padding:8px 12px;border-radius:8px;margin-bottom:8px;font-size:14px}
+.h{display:flex;gap:8px;align-items:center;background:var(--card);border-radius:8px;padding:8px 10px;font-size:14px;border-left:6px solid var(--line)}
+.h.ok{border-color:var(--ok)}.h.warn{border-color:var(--warn)}.h.bad{border-color:var(--bad)}
+.h .c{font-weight:700;word-break:break-all;flex:1}.h .t{color:var(--mute);white-space:nowrap}
+.load{padding:20px;text-align:center;color:var(--mute)}
+.err{background:var(--badbg);color:var(--bad);padding:10px;border-radius:8px;margin-top:10px}
+#btnReload{min-height:36px;padding:0 12px;font-size:14px;font-weight:700;background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.6);flex:none}
+#btnCont.on,#btnCam.on{background:var(--bad)}
+#live{display:none;margin-top:12px;padding:12px;border-radius:12px;font-size:24px;font-weight:800;text-align:center;color:#fff;line-height:1.2}
+#live small{display:block;font-size:14px;font-weight:600;opacity:.9;word-break:break-all}
+#live.ok{display:block;background:var(--ok)}#live.bad{display:block;background:var(--bad)}#live.wait{display:block;background:var(--pri)}
+.modes{display:flex;gap:6px;margin-bottom:12px;background:#dfe5ec;padding:4px;border-radius:12px}
+.modes button{flex:1;background:transparent;color:var(--pri);font-weight:800;min-height:44px}
+.modes button.on{background:var(--pri);color:#fff}
+/* ===== CHECK HÀNG ===== */
+body.check{--ck:#0f766e}
+body.check header{background:linear-gradient(135deg,#0f766e,#115e59)}
+body.check .modes button.on{background:#0f766e}
+body.check .tools button:not(.ghost):not(.on){background:#0f766e}
+body.check .bar button{background:#0f766e}
+body.check .tools .ghost{color:#0f766e;border-color:#0f766e}
+body.check #res .empty{border-color:#99d5cf;color:#35605c}
+.ck{border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 2px 10px rgba(15,23,42,.10);border:2px solid var(--c)}
+.ck + .ck{margin-top:12px}
+.ck-head{background:var(--c);color:#fff;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.ck-ico{flex:none;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800}
+.ck-title{font-size:23px;font-weight:800;line-height:1.15;letter-spacing:.2px}
+.ck-src{display:inline-block;margin-top:5px;font-size:13px;font-weight:800;letter-spacing:.4px;padding:3px 10px;border-radius:20px;background:#fff;color:var(--c)}
+.ck-body{padding:6px 14px 10px}
+.ck-body .kv{grid-template-columns:150px 1fr;gap:0}
+.ck-body .kv span,.ck-body .kv b{padding:8px 0;border-bottom:1px solid #edf0f4}
+.ck-body .kv span{color:#64748b}
+.ck-body .kv b{color:#0f172a}
+.ck-used{--c:#15803d}.ck-ncc{--c:#6d28d9}.ck-cht{--c:#c2410c}.ck-alert{--c:#dc2626}.ck-none{--c:#991b1b}
+.ck-alert{box-shadow:0 0 0 4px rgba(220,38,38,.18)}
+.ck-sum{display:flex;align-items:center;justify-content:space-between;background:#e6f4f2;color:#0f4f4a;border-radius:12px;padding:10px 14px;margin-bottom:10px;font-weight:700}
+.ck-sum b{font-size:20px}
+.h.ck-used{border-color:#15803d}.h.ck-ncc{border-color:#6d28d9}.h.ck-cht{border-color:#c2410c}.h.ck-alert{border-color:#dc2626}.h.ck-none{border-color:#991b1b}
+#live.ck{display:block;background:var(--lv)}
+/* Camera đang bật: camera nằm ngay dưới tiêu đề, ẩn bớt phần không cần để camera lên cao */
+#cam.on{margin:0 0 10px}
+body.camon #info,body.camon .modes,body.camon .bar{display:none}
+body.camon header{padding:8px 16px}body.camon header h1{font-size:17px}
+body.camon main{padding-top:10px}
+body.camon #live{margin:0 0 10px}
+.hint{text-align:center;padding:20px 14px;border-radius:16px;background:#fff;border:2px dashed #b9c6d6;color:#123c69}
+.hint-t{font-size:22px;font-weight:800;letter-spacing:.5px;margin-bottom:10px}
+.hint-s{font-size:13px;font-weight:800;letter-spacing:1px;color:#5d6b7c;margin:10px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.chips span{font-size:13px;font-weight:800;letter-spacing:.4px;padding:6px 11px;border-radius:20px;background:#e8eef6;color:#123c69}
+.chips .c-dht{background:#15803d;color:#fff}.chips .c-cht{background:#c2410c;color:#fff}
+body.check .hint{border-color:#99d5cf;color:#0f4f4a}
+body.check .chips span:not(.c-dht):not(.c-cht){background:#e0f2ef;color:#0f4f4a}
+#clr{min-height:auto;padding:2px 8px;font-size:13px;background:none;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <h1>CHECK EVENT – TRA LỆNH CHIA</h1>
+  <button type="button" id="btnReload">⟳ Cập nhật data</button>
+  <div id="info">Đang tải data…</div>
+</header>
+<main>
+  <div id="cam"><div id="reader"></div></div>
+  <div id="live"></div>
+  <div class="modes">
+    <button type="button" id="mEvent" class="on">🎯 CHECK EVENT</button>
+    <button type="button" id="mCheck">📦 CHECK HÀNG TỒN</button>
+  </div>
+  <form class="bar" id="f" autocomplete="off">
+    <input id="code" inputmode="none" lang="en" placeholder="Bắn / nhập mã Job hoặc IMEI" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false">
+    <button type="submit">TRA</button>
+  </form>
+  <div class="tools">
+    <button type="button" id="btnCam">📷 Quét camera</button>
+    <button type="button" id="btnCont">🔁 Quét liên tiếp</button>
+    <label for="photo" class="btn ghost">🖼 Chụp tem</label>
+    <button type="button" class="ghost" id="btnKb">⌨ Bàn phím</button>
+  </div>
+  <input type="file" id="photo" accept="image/*" capture="environment" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+  <div id="reader2" style="display:none"></div>
+  <div id="res"><div class="empty">Bắn mã vạch / QR bằng máy bắn hoặc bấm “Quét camera”.</div></div>
+  <h2><span id="histTitle">Lịch sử quét</span></h2>
+  <div id="hist"></div>
+</main>
+
+<script id="lib" src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script id="app">
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let DB = null;               // {chiaByImei, chiaByJob, tonByJob, tonByImei, chia}
+let busy = false;
+
+/* ---------- Chuẩn hoá ---------- */
+const normCode = s => String(s || '').trim().toUpperCase().replace(/^'+/, '').replace(/\s+/g, '');
+const deaccent = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g,'d').replace(/Đ/g,'D');
+const normName = s => deaccent(s).toLowerCase().replace(/\bimei\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+const codeTokens = s => normName(s).split(' ').filter(t => t.length >= 4 && /[a-z]/.test(t) && /\d/.test(t));
+
+function push(map, k, v){ if(!k) return; (map[k] = map[k] || []).push(v); }
+
+function build(data){
+  const d = {chia: data.chia, chiaByImei:{}, chiaByJob:{}, tonByJob:{}, tonByImei:{}};
+  data.chia.forEach(r => {
+    r._n = normName(r.tenSP);
+    const q = parseInt(String(r.sl || '').replace(/[^\d]/g, ''), 10); r.qty = q > 0 ? q : 1;
+    const im = normCode(r.imei);
+    if (im){ push(d.chiaByImei, im, r); push(d.chiaByJob, normCode(r.job), r); }   // dòng không IMEI dùng job chung → chỉ tra theo model
+  });
+  data.ton.forEach(r => { push(d.tonByJob, normCode(r.job), r); push(d.tonByImei, normCode(r.imei), r); });
+  // CHECK HÀNG: tồn ĐHT + tồn CHT, tra theo job / IMEI / mã bill GNNB
+  d.chtByJob = {}; d.chtByImei = {}; d.billDht = {}; d.billCht = {};
+  d.chtCount = (data.cht || []).length; d.chtMissing = !!data.chtMissing;
+  data.ton.forEach(r => push(d.billDht, normCode(r.bill), r));
+  (data.cht || []).forEach(r => { push(d.chtByJob, normCode(r.job), r); push(d.chtByImei, normCode(r.imei), r); push(d.billCht, normCode(r.bill), r); });
+  d.allKeys = [...new Set([d.tonByJob, d.tonByImei, d.chiaByImei, d.chiaByJob, d.chtByJob, d.chtByImei, d.billDht, d.billCht].flatMap(Object.keys))].filter(k => k.length >= 6);
+  return d;
+}
+
+/* Tìm lệnh chia theo MODEL (cho máy không IMEI) */
+function findByModel(model){
+  const n = normName(model); if(!n) return [];
+  const toks = codeTokens(model);
+  return DB.chia.filter(r => {
+    if (normCode(r.imei)) return false;            // chỉ lấy dòng chia KHÔNG IMEI
+    if (r._n === n) return true;
+    if (!toks.length) return false;
+    const rt = r._n.split(' ');
+    return toks.every(t => rt.includes(t));
+  });
+}
+
+/* ---------- Logic tra cứu ---------- */
+function lookup(raw){
+  const code = normCode(raw);
+  const res = {code, job:'', imei:'', ton:null};
+  const tonJob = DB.tonByJob[code];
+
+  if (tonJob){                                   // 1) Bắn MÃ JOB có trong data máy tồn
+    const t = tonJob[0]; res.ton = t; res.job = t.job; res.imei = t.imei;
+    const im = normCode(t.imei);
+    if (im){
+      const hit = DB.chiaByImei[im];             //   ưu tiên Job -> IMEI -> data chia
+      if (hit) return {...res, type:'ok', rows:hit, by:'Job → IMEI'};
+    }
+    const hitJob = DB.chiaByJob[code];           //   dự phòng: mã job có trong data chia
+    if (hitJob) return {...res, type:'ok', rows:hitJob, by:'Mã Job'};
+    if (!im){                                    //   máy không IMEI -> check MODEL
+      const m = findByModel(t.model);
+      if (m.length) return {...res, type:'warn', rows:m};
+    }
+    return {...res, type:'bad'};
+  }
+
+  const hitImei = DB.chiaByImei[code];            // 2) Bắn IMEI -> tra thẳng data chia
+  if (hitImei){
+    const t = (DB.tonByImei[code] || [])[0];
+    return {...res, ton:t || null, job:t ? t.job : hitImei[0].job, imei:code, type:'ok', rows:hitImei, by:'IMEI'};
+  }
+  const hitJob = DB.chiaByJob[code];              // 3) Mã job có trong data chia (không có trong tồn)
+  if (hitJob) return {...res, job:code, imei:hitJob[0].imei, type:'ok', rows:hitJob, by:'Mã Job'};
+
+  const tonImei = DB.tonByImei[code];             // 4) IMEI có trong máy tồn nhưng không có lệnh chia
+  if (tonImei){ const t = tonImei[0]; return {...res, ton:t, job:t.job, imei:code, type:'bad'}; }
+
+  return {...res, type:'bad', unknown:true};      // 5) Không có ở đâu cả
+}
+
+/* ---------- CHECK HÀNG: mã job / IMEI / mã bill GNNB → Tồn ĐHT hay Tồn CHT ---------- */
+const SRC_DHT = 'TỒN ĐÃ HOÀN TẤT', SRC_CHT = 'TỒN CHƯA HOÀN TẤT';
+const CK = {   // kiểu kết quả: màu, biểu tượng, tiêu đề, câu đọc, nguồn tồn, nhãn lịch sử
+  cht:  {cls:'ck-cht',   color:'#c2410c', ico:'⏳', title:'HÀNG CHƯA HOÀN TẤT',    say:'Hàng chưa hoàn tất',    tag:SRC_CHT, hist:'Chưa hoàn tất'},
+  used: {cls:'ck-used',  color:'#15803d', ico:'✔',  title:'HÀNG ĐÃ SỬ DỤNG',       say:'Hàng đã sử dụng',       tag:SRC_DHT, hist:'Đã sử dụng'},
+  ncc:  {cls:'ck-ncc',   color:'#6d28d9', ico:'↩',  title:'HÀNG TRẢ NHÀ CUNG CẤP', say:'Hàng trả nhà cung cấp', tag:SRC_DHT, hist:'Trả nhà cung cấp'},
+  alert:{cls:'ck-alert', color:'#dc2626', ico:'⚠',  title:'CẢNH BÁO',              say:'Cảnh báo',              tag:SRC_DHT, hist:'Cảnh báo'},
+  none: {cls:'ck-none',  color:'#991b1b', ico:'✖',  title:'KHÔNG TÌM THẤY',        say:'Không tìm thấy',        tag:'',      hist:'Không tìm thấy'}
+};
+const ckCard = (K, body) => `<div class="ck ${K.cls}"><div class="ck-head"><div class="ck-ico">${K.ico}</div><div>
+  <div class="ck-title">${K.title}</div>${K.tag ? `<div class="ck-src">${K.tag}</div>` : ''}</div></div><div class="ck-body">${body}</div></div>`;
+const CK_ORDER = ['alert', 'cht', 'ncc', 'used'];
+function ckKind(r){                                // phân loại 1 máy tồn ĐHT
+  if (normName(r.trangThai) === 'da su dung') return 'used';
+  const nd = normName(r.noiDungHT);
+  if (/tra nha cung cap|tra ncc/.test(nd)) return 'ncc';
+  return 'alert';
+}
+function checkLookup(raw){
+  const code = normCode(raw), get = m => m[code] || [];
+  const dht = [...new Set([...get(DB.tonByJob), ...get(DB.tonByImei), ...get(DB.billDht)])];
+  const cht = [...new Set([...get(DB.chtByJob), ...get(DB.chtByImei), ...get(DB.billCht)])];
+  const by = (DB.billDht[code] || DB.billCht[code]) ? 'Mã bill GNNB' : (DB.tonByJob[code] || DB.chtByJob[code]) ? 'Mã Job' : 'IMEI';
+  const items = [...cht.map(r => ({r, k:'cht'})), ...dht.map(r => ({r, k:ckKind(r)}))]
+    .sort((a, b) => CK_ORDER.indexOf(a.k) - CK_ORDER.indexOf(b.k));
+  return {code, by, items};
+}
+function checkSay(c){
+  if (!c.items.length) return CK.none.say;
+  if (c.items.length === 1) return CK[c.items[0].k].say;
+  const n = {}; c.items.forEach(x => n[x.k] = (n[x.k] || 0) + 1);
+  return (c.by === 'Mã bill GNNB' ? 'Bill có ' : 'Có ') + c.items.length + ' máy. ' +
+    CK_ORDER.filter(k => n[k]).map(k => n[k] + ' ' + CK[k].say.toLowerCase()).join(', ');
+}
+function renderCheck(c){
+  let h;
+  if (!c.items.length){
+    h = ckCard(CK.none, kv([['Mã quét', c.code], ['Ghi chú', 'Không có trong tồn đã hoàn tất và tồn chưa hoàn tất' + (DB.chtMissing ? ' (chưa có sheet DATA MÁY TỒN CHT)' : '')]]));
+  } else {
+    h = (c.items.length > 1 ? `<div class="ck-sum"><span>${esc(c.by)} có</span><b>${c.items.length} máy</b></div>` : '') +
+      c.items.map(({r, k}) => ckCard(CK[k], kv([['Mã Jobcard', r.job], ['Loại JC', r.loaiJC], ['IMEI_1', r.imei || '(không IMEI)'], ['MODEL', r.model],
+        ['Trạng thái sản phẩm', r.trangThai], ['Nội dung hoàn tất', r.noiDungHT], ['Mã bill vận chuyển', c.by === 'Mã bill GNNB' ? r.bill : '']]))).join('');
+  }
+  $('res').innerHTML = `<div class="code">Mã quét: <b>${esc(c.code)}</b>${c.items.length ? ' · tra theo ' + esc(c.by) : ''}</div>` + h;
+  const top = c.items.length ? c.items[0].k : 'none';
+  addHist({code:c.code, type:CK[top].cls, st:(c.items.length > 1 ? c.items.length + ' máy · ' : '') + CK[top].hist});
+  feedback(top === 'alert' || top === 'none' ? 'bad' : 'ok');
+  const text = checkSay(c);
+  say(text);
+  if (contOn()){ $('live').className = 'ck'; $('live').style.setProperty('--lv', CK[top].color);
+    $('live').innerHTML = CK[top].ico + ' ' + esc(text) + '<small>' + esc(c.code) + '</small>'; }
+}
+
+/* ---------- Hiển thị ---------- */
+const kv = pairs => '<div class="kv">' + pairs.filter(p => p[1]).map(p => `<span>${esc(p[0])}</span><b>${esc(p[1])}</b>`).join('') + '</div>';
+
+function render(r){
+  let h = '';
+  if (r.type === 'ok'){
+    const x = r.rows[0];
+    h = `<div class="card ok"><div class="big">✔ CÓ LỆNH CHIA</div>
+      <div class="st">${esc(x.maST)} – ${esc(x.tenST)}</div>
+      ${kv([['Tên sản phẩm', x.tenSP], ['Nhóm hàng', x.nhom], ['Mã Job', r.job || x.job], ['IMEI', r.imei || x.imei], ['Khớp theo', r.by]])}
+      ${r.rows.length > 1 ? '<div class="list"><b>⚠ Có ' + r.rows.length + ' dòng lệnh chia:</b>' + r.rows.map(y => `<div>${esc(y.maST)} – ${esc(y.tenST)} · ${esc(y.job)}</div>`).join('') + '</div>' : ''}
+    </div>`;
+  } else if (r.type === 'warn'){
+    // gom lệnh chia theo ST: số lượng chia = số dòng của model đó về ST
+    const cands = [], byST = {};
+    r.rows.forEach(y => { if (!byST[y.maST]){ byST[y.maST] = {maST:y.maST, tenST:y.tenST, qty:0}; cands.push(byST[y.maST]); } byST[y.maST].qty += y.qty; });
+    r.cands = cands; r.key = normName(r.rows[0].tenSP);
+    $('res').innerHTML = `<div class="code">Mã quét: <b>${esc(r.code)}</b></div>` + warnCard(r, null);
+    const hEntry = addHist(r), cam = fromCam;          // nhớ lượt này quét bằng camera để đọc kết quả khi server trả về
+    callServer('logScan', {type:'warn', code:r.code, job:r.ton.job, imei:'', model:r.ton.model, key:r.key, cands:cands})
+      .then(res => {
+        const html = `<div class="code">Mã quét: <b>${esc(r.code)}</b></div>` + warnCard(r, res);
+        hEntry.html = html; hEntry.st = res.full ? 'ĐỦ SL' : res.st.maST; hEntry.type = res.full ? 'bad' : 'warn'; saveHist();
+        if (normCode(lastCode) !== r.code) return;           // đã bắn mã khác
+        $('res').innerHTML = html;
+        feedback(res.full ? 'bad' : 'warn');
+        announce(!res.full, res.st && res.st.maST, r.code, cam);
+      })
+      .catch(err => { $('res').insertAdjacentHTML('beforeend', '<div class="err">Không ghi nhận được lượt bắn (' + esc(err && err.message || err) + '). Bắn lại mã này.</div>'); feedback('bad');
+        if (contOn()){ say('Lỗi, quét lại'); $('live').className = 'bad'; $('live').innerHTML = 'LỖI GHI NHẬN – QUÉT LẠI<small>' + esc(r.code) + '</small>'; camLast = ''; } });
+    return;
+  } else {
+    const t = r.ton;
+    h = `<div class="card bad"><div class="big">✖ KHÔNG CÓ LỆNH CHIA EVENT</div>
+      ${t ? kv([['Mã Job', t.job], ['IMEI', t.imei || '(không IMEI)'], ['Model', t.model], ['Trạng thái SP', t.trangThai], ['Tình trạng SP', t.tinhTrang], ['Loại JC', t.loaiJC]])
+          : kv([['Mã quét', r.code], ['Ghi chú', 'Mã không có trong data máy tồn và data chia ST']])}
+    </div>`;
+  }
+  $('res').innerHTML = `<div class="code">Mã quét: <b>${esc(r.code)}</b></div>` + h;
+  addHist(r);
+  feedback(r.type);
+  const x = r.rows ? r.rows[0] : {}, t = r.ton || {};
+  announce(r.type === 'ok', x.maST, r.code);
+  callServer('logScan', {type:r.type, code:r.code, job:r.job, imei:r.imei, model:t.model || x.tenSP || '',
+    label: r.type === 'ok' ? 'CÓ LỆNH CHIA' : 'KHÔNG CÓ LỆNH CHIA EVENT', maST:x.maST || '', tenST:x.tenST || ''}).catch(() => {});
+}
+
+/* Thẻ xanh da trời: máy KHÔNG IMEI có lệnh chia, kèm SL chia / SL đã bắn */
+function warnCard(r, res){
+  const t = r.ton, sc = res ? res.scanned : null;
+  const st = res ? res.st : r.cands[0];
+  const qtyTxt = c => sc ? `${sc[c.maST] || 0}/${c.qty}` : `…/${c.qty}`;
+  let top = '';
+  if (res && res.full) top = `<div class="alarm">ĐÃ BẮN ĐỦ SỐ LƯỢNG CHIA – KHÔNG CHIA THÊM</div>`;
+  else if (res && res.dup) top = `<div class="note">Job này đã bắn trước đó → vẫn chia về ST dưới đây (không đếm thêm)</div>`;
+  const cur = (!res || !res.full) && st ? r.cands.find(c => c.maST === st.maST) || st : null;
+  return `<div class="card warn"><div class="big">SP KHÔNG IMEI CÓ LỆNH EVENT</div>${top}
+    ${cur ? `<div class="st">${esc(cur.maST)} – ${esc(cur.tenST)}</div>
+      <div class="qty"><div><small>SL chia</small><b>${esc(cur.qty)}</b></div><div><small>Đã bắn</small><b>${sc ? esc(sc[cur.maST] || 0) : '…'}</b></div></div>` : ''}
+    ${kv([['Model', t.model], ['Mã ST', cur ? cur.maST : ''], ['Tên ST', cur ? cur.tenST : ''], ['Mã Job', t.job]])}
+    ${r.cands.length > 1 || (res && res.full) ? '<div class="list"><b>Lệnh chia model này (đã bắn / SL chia):</b>' + r.cands.map(c => `<div>${esc(c.maST)} – ${esc(c.tenST)}: <b>${esc(qtyTxt(c))}</b></div>`).join('') + '</div>' : ''}
+    ${res ? '' : '<div class="list">Đang ghi nhận lượt bắn…</div>'}
+  </div>`;
+}
+
+/* Gọi hàm Apps Script (hoặc giả lập khi chạy thử ngoài Google) */
+function callServer(fn, arg){
+  return new Promise((ok, no) => {
+    if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](arg);
+    else if (window.MOCK_SERVER) setTimeout(() => { try{ ok(window.MOCK_SERVER[fn](arg)); }catch(e){ no(e); } }, 150);
+    else no('offline');
+  });
+}
+
+/* ---------- Âm thanh / rung ---------- */
+let ac;
+function beep(freq, ms, at){ try{ ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+  const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = freq; o.type = 'square'; g.gain.value = .15;
+  o.connect(g); g.connect(ac.destination); const s = ac.currentTime + (at || 0); o.start(s); o.stop(s + ms / 1000); }catch(e){} }
+function feedback(type){
+  if ((camOn && camMode === 'cont') || MODE === 'check'){ try{ navigator.vibrate && navigator.vibrate(type === 'bad' ? [300,100,300] : 80); }catch(e){} return; }   // quét liên tiếp: chỉ rung, để giọng nói nghe rõ
+  if (type === 'ok'){ beep(1400, 120); try{navigator.vibrate && navigator.vibrate(80)}catch(e){} }
+  else if (type === 'warn'){ beep(900, 150); beep(900, 150, .22); try{navigator.vibrate && navigator.vibrate([100,80,100])}catch(e){} }
+  else { beep(300, 400); beep(300, 400, .5); try{navigator.vibrate && navigator.vibrate([400,150,400])}catch(e){} }
+}
+
+/* ---------- Lịch sử ---------- */
+/* Bắn Event: lưu 100 lượt gần nhất. Check hàng: lịch sử RIÊNG, chỉ giữ 15 lượt gần nhất trên máy
+   (bắn tiếp thì lượt cũ nhất tự mất), không ghi gì lên sheet. */
+let HIST = [], HISTC = [];
+try{ HIST = JSON.parse(localStorage.getItem('banEventHist') || '[]'); }catch(e){}
+try{ HISTC = JSON.parse(localStorage.getItem('banCheckHist') || '[]'); }catch(e){}
+const histList = () => MODE === 'check' ? HISTC : HIST;
+function drawHist(){
+  const lab = {ok:'Có lệnh', warn:'Không IMEI', bad:'KHÔNG LỆNH'};
+  $('histTitle').textContent = MODE === 'check' ? 'Lịch sử check hàng tồn (15 mã gần nhất)' : 'Lịch sử check event';
+  $('hist').innerHTML = histList().map((x, i) => `<button type="button" class="h ${esc(x.type)}" data-i="${i}"><span class="c">${esc(x.code)}</span><span>${esc(x.st || lab[x.type])}</span><span class="t">${esc(x.day ? x.day + ' ' : '')}${esc(x.time)}</span></button>`).join('') || '<div class="load">Chưa có</div>';
+}
+/* Bấm 1 dòng lịch sử → hiện lại đúng thông tin của lượt quét đó (không ghi nhận/đếm thêm) */
+$('hist').addEventListener('click', e => {
+  const b = e.target.closest('.h'); if (!b) return;
+  const x = histList()[+b.dataset.i]; if (!x) return;
+  $('res').innerHTML = `<div class="replay">Xem lại lượt quét lúc ${esc(x.day ? x.day + ' ' : '')}${esc(x.time)}</div>` +
+    (x.html || `<div class="code">Mã quét: <b>${esc(x.code)}</b></div><div class="empty">Lượt quét cũ chưa lưu chi tiết.</div>`);
+  toTop();
+});
+function addHist(r){
+  const now = new Date(), p = n => String(n).padStart(2, '0');
+  const h = {code:r.code, type:r.type, st: r.st != null ? r.st : (r.type !== 'bad' ? r.rows[0].maST : ''), time: now.toTimeString().slice(0,8),
+    day: p(now.getDate()) + '/' + p(now.getMonth() + 1), html: $('res').innerHTML};
+  if (MODE === 'check'){ HISTC.unshift(h); HISTC = HISTC.slice(0, 15); }
+  else { HIST.unshift(h); HIST = HIST.slice(0, 100); }
+  saveHist();
+  return h;
+}
+function saveHist(){
+  try{ localStorage.setItem('banEventHist', JSON.stringify(HIST)); localStorage.setItem('banCheckHist', JSON.stringify(HISTC)); }catch(e){}
+  drawHist();
+}
+
+/* ---------- Xử lý quét ---------- */
+let lastCode = '', lastAt = 0;
+function handle(raw){
+  if (!DB){ if (normCode(raw)) $('res').innerHTML = '<div class="err">Data chưa tải xong, chờ chút rồi bắn lại.</div>'; return; }
+  const c = resolveCode(raw);
+  if (!c) return;
+  const now = Date.now();
+  if (c === lastCode && now - lastAt < 2500) return;   // chống trùng khi camera đọc liên tục
+  lastCode = c; lastAt = now;
+  if (MODE === 'check') renderCheck(checkLookup(c));
+  else {
+    const b = billRows(c);
+    if (b && b.length > 1) renderBill(c, b);
+    else if (b){ const r = lookupRow(b[0]); lastCode = r.code; render(r); }   // bill chỉ có 1 máy → hiện như bắn mã job
+    else render(lookup(c));
+  }
+  toTop();
+}
+
+/* Mã QR / mã vạch có thể chứa nhiều thông tin (VD "JDG...|IMEI...|..." hoặc link).
+   Nếu cả chuỗi không khớp data → tách ra từng đoạn, lấy đoạn khớp: ưu tiên mã Job, rồi IMEI, rồi mã bill GNNB. */
+const isJob  = k => !!(DB.tonByJob[k] || DB.chtByJob[k] || DB.chiaByJob[k]);
+const isImei = k => !!(DB.tonByImei[k] || DB.chtByImei[k] || DB.chiaByImei[k]);
+const isBill = k => !!(DB.billDht[k] || DB.billCht[k]);
+function resolveCode(raw){
+  const whole = normCode(raw);
+  if (!whole || isJob(whole) || isImei(whole) || isBill(whole)) return whole;
+  const toks = [...new Set(String(raw).toUpperCase().split(/[^A-Z0-9]+/).filter(t => t.length >= 6))];
+  return toks.find(isJob) || toks.find(isImei) || toks.find(isBill) || whole;
+}
+/* Tra lệnh chia cho 1 máy trong bill: theo mã job, không ra thì theo IMEI */
+function lookupRow(t){
+  let r = normCode(t.job) ? lookup(t.job) : null;
+  if ((!r || r.unknown) && normCode(t.imei)) r = lookup(t.imei);
+  if (r && r.unknown && !r.ton) r.ton = t;                // máy chỉ có ở tồn chưa hoàn tất → vẫn hiện model / trạng thái
+  return r || lookup(t.job);
+}
+
+/* CHECK HÀNG EVENT – bắn mã bill GNNB có nhiều máy: tra lệnh chia từng máy, ghi nhận từng máy vào LOG BẮN */
+function renderBill(bill, rows){
+  const cam = fromCam;
+  const items = rows.map(t => {
+    const r = lookupRow(t);
+    if (r.type === 'warn'){
+      const cands = [], byST = {};
+      r.rows.forEach(y => { if (!byST[y.maST]){ byST[y.maST] = {maST:y.maST, tenST:y.tenST, qty:0}; cands.push(byST[y.maST]); } byST[y.maST].qty += y.qty; });
+      r.cands = cands; r.key = normName(r.rows[0].tenSP);
+    }
+    return {r, res:null, done: r.type !== 'warn'};
+  });
+  const okOf = it => it.r.type === 'ok' || (it.r.type === 'warn' && it.res && !it.res.full && !it.res.err);
+  const card = it => {
+    const r = it.r, t = r.ton || {}, x = r.rows ? r.rows[0] : {};
+    if (r.type === 'ok') return `<div class="card ok"><div class="big">✔ CÓ LỆNH – ST ${esc(x.maST)}</div>
+      ${kv([['Mã Job', r.job || x.job], ['Sản phẩm', x.tenSP || t.model], ['IMEI', r.imei || x.imei], ['Tên ST', x.tenST]])}</div>`;
+    if (r.type === 'warn'){
+      if (!it.res) return `<div class="card warn"><div class="big">SP KHÔNG IMEI CÓ LỆNH EVENT</div>${kv([['Mã Job', t.job], ['Model', t.model]])}<div class="list">Đang ghi nhận lượt bắn…</div></div>`;
+      if (it.res.err) return `<div class="card bad"><div class="big">LỖI GHI NHẬN – BẮN LẠI BILL</div>${kv([['Mã Job', t.job], ['Model', t.model]])}</div>`;
+      if (it.res.full) return `<div class="card bad"><div class="big">ĐÃ ĐỦ SỐ LƯỢNG CHIA</div>${kv([['Mã Job', t.job], ['Model', t.model]])}</div>`;
+      const st = r.cands.find(c => c.maST === it.res.st.maST) || it.res.st, sc = it.res.scanned || {};
+      return `<div class="card warn"><div class="big">SP KHÔNG IMEI – ST ${esc(st.maST)}</div>
+        ${kv([['Mã Job', t.job], ['Model', t.model], ['Tên ST', st.tenST], ['Đã bắn / SL chia', (sc[st.maST] || 0) + ' / ' + st.qty]])}
+        ${it.res.dup ? '<div class="note">Job này đã bắn trước đó (không đếm thêm)</div>' : ''}</div>`;
+    }
+    return `<div class="card bad"><div class="big">✖ KHÔNG CÓ LỆNH CHIA EVENT</div>
+      ${kv([['Mã Job', t.job || r.job], ['IMEI', t.imei || r.imei], ['Model', t.model], ['Trạng thái SP', t.trangThai]])}</div>`;
+  };
+  const html = () => {
+    const n = items.filter(okOf).length;
+    return `<div class="code">Mã bill GNNB: <b>${esc(bill)}</b></div>
+      <div class="ck-sum"><span>Bill có ${items.length} máy</span><b>${n} có lệnh</b></div>` + items.map(card).join('');
+  };
+  $('res').innerHTML = html();
+  const hEntry = addHist({code:bill, type:'ok', st: items.length + ' máy'});
+  const finish = () => {
+    const n = items.filter(okOf).length, bad = items.length - n;
+    hEntry.html = html(); hEntry.type = bad ? (n ? 'warn' : 'bad') : 'ok'; hEntry.st = items.length + ' máy · ' + n + ' có lệnh'; saveHist();
+    if (lastCode !== bill) return;                                   // đã bắn mã khác
+    $('res').innerHTML = hEntry.html;
+    feedback(bad ? 'bad' : 'ok');
+    if (cam || contOn()){
+      const text = 'Bill có ' + items.length + ' máy. ' + (n ? n + ' có lệnh' : '') + (n && bad ? ', ' : '') + (bad ? bad + ' không chia' : '');
+      say(text);
+      if (contOn()){ $('live').className = bad ? 'bad' : 'ok'; $('live').innerHTML = esc(text) + '<small>' + esc(bill) + '</small>'; }
+    }
+  };
+  // ghi nhận từng máy: máy có IMEI / không lệnh ghi thẳng; máy không IMEI chia lần lượt (tuần tự để đếm đúng)
+  items.forEach(it => { if (it.r.type !== 'warn'){ const r = it.r, x = r.rows ? r.rows[0] : {}, t = r.ton || {};
+    callServer('logScan', {type:r.type, code:bill, job:r.job || t.job, imei:r.imei || t.imei, model:t.model || x.tenSP || '',
+      label: r.type === 'ok' ? 'CÓ LỆNH CHIA' : 'KHÔNG CÓ LỆNH CHIA EVENT', maST:x.maST || '', tenST:x.tenST || ''}).catch(() => {}); } });
+  items.filter(it => it.r.type === 'warn').reduce((p, it) => p.then(() =>
+    callServer('logScan', {type:'warn', code:bill, job:it.r.ton.job, imei:'', model:it.r.ton.model, key:it.r.key, cands:it.r.cands})
+      .then(res => { it.res = res; }, () => { it.res = {err:true}; })
+      .then(() => { if (lastCode === bill) $('res').innerHTML = html(); })), Promise.resolve())
+    .then(finish);
+}
+
+/* Mã bill GNNB → các máy trong bill (tồn đã hoàn tất + chưa hoàn tất) */
+function billRows(c){
+  const rows = [...(DB.billDht[c] || []), ...(DB.billCht[c] || [])];
+  const seen = new Set();
+  return rows.length ? rows.filter(r => { const k = normCode(r.job) || normCode(r.imei); if (!k || seen.has(k)) return false; seen.add(k); return true; }) : null;
+}
+
+/* ---------- 2 mục: CHECK EVENT / CHECK HÀNG TỒN ---------- */
+const CHIPS_IN = '<div class="chips"><span>MÃ JOB</span><span>IMEI</span><span>MÃ BILL GNNB</span><span>MÃ QR</span></div>';
+function hintHtml(){
+  return MODE === 'check'
+    ? `<div class="hint"><div class="hint-t">📦 CHECK HÀNG TỒN</div><div class="hint-s">BẮN / QUÉT</div>${CHIPS_IN}
+       <div class="hint-s">ĐỂ XEM HÀNG ĐANG Ở</div><div class="chips"><span class="c-dht">TỒN ĐÃ HOÀN TẤT</span><span class="c-cht">TỒN CHƯA HOÀN TẤT</span></div></div>`
+    : `<div class="hint"><div class="hint-t">🎯 CHECK EVENT</div><div class="hint-s">BẮN / QUÉT</div>${CHIPS_IN}
+       <div class="hint-s">ĐỂ XEM LỆNH CHIA VỀ SIÊU THỊ</div></div>`;
+}
+let MODE = 'event';
+try{ if (localStorage.getItem('banMode') === 'check') MODE = 'check'; }catch(e){}
+function setMode(m, speak, keepRes){
+  MODE = m === 'check' ? 'check' : 'event';
+  try{ localStorage.setItem('banMode', MODE); }catch(e){}
+  $('mEvent').classList.toggle('on', MODE === 'event'); $('mCheck').classList.toggle('on', MODE === 'check');
+  document.body.classList.toggle('check', MODE === 'check');
+  document.querySelector('header h1').textContent = (MODE === 'check' ? 'CHECK HÀNG TỒN' : 'CHECK EVENT – TRA LỆNH CHIA') + (IS_SCAN_TAB ? ' · CAMERA' : '');
+  $('code').placeholder = 'Bắn / nhập mã Job, IMEI hoặc mã bill GNNB';
+  if (!keepRes) $('res').innerHTML = hintHtml();
+  $('live').className = ''; lastCode = '';
+  drawHist();                                                   // mỗi mục có lịch sử riêng
+  if (speak) say(MODE === 'check' ? 'Check hàng tồn' : 'Check event');   // bấm nút = mở khoá giọng nói
+  $('code').focus();
+}
+window.__setMode = setMode;
+/* Quét xong luôn đưa màn hình lên trên cùng để thấy ngay nút "Quét tiếp" và kết quả */
+function toTop(){ try{ window.scrollTo({top:0, left:0, behavior:'auto'}); }catch(e){ window.scrollTo(0, 0); } }
+
+/* Máy bắn mã: đọc thẳng PHÍM (e.code) – không qua bộ gõ tiếng Việt (Telex/VNI) nên AA không thành Â, DD không thành Đ */
+let kbuf = '', klast = 0;
+const KEYMAP = {Minus:'-', NumpadSubtract:'-', Period:'.', NumpadDecimal:'.', Slash:'/', NumpadDivide:'/'};
+function codeChar(e){
+  let m;
+  if ((m = /^Key([A-Z])$/.exec(e.code || ''))) return m[1];
+  if ((m = /^(?:Digit|Numpad)(\d)$/.exec(e.code || '')) && !e.shiftKey) return m[1];
+  return KEYMAP[e.code] || '';
+}
+const asciiOnly = s => deaccent(s).replace(/[^\x21-\x7E]/g, '');   // dự phòng: bỏ dấu tiếng Việt
+function submitCode(){
+  const typed = asciiOnly($('code').value);
+  const v = kbuf.length >= typed.length ? kbuf : typed;
+  kbuf = ''; $('code').value = ''; $('code').focus();
+  handle(v);
+}
+$('code').addEventListener('keydown', e => {
+  const now = Date.now();
+  if (now - klast > 1500) kbuf = '';
+  klast = now;
+  if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter'){ e.preventDefault(); submitCode(); return; }
+  const ch = codeChar(e);
+  if (ch) kbuf += ch;
+  else if (e.key && e.key.length === 1) kbuf += ' ';           // ký tự ngăn cách trong mã QR (| ; : , khoảng trắng…) → giữ chỗ tách
+  else if (e.key === 'Backspace') kbuf = kbuf.slice(0, -1);
+});
+$('f').addEventListener('submit', e => { e.preventDefault(); submitCode(); });
+
+/* Bàn phím ảo: mặc định tắt (để máy bắn HID không bật bàn phím), bấm để bật */
+$('btnKb').addEventListener('click', () => {
+  const on = $('code').getAttribute('inputmode') === 'none';
+  $('code').setAttribute('inputmode', on ? 'text' : 'none');
+  $('btnKb').textContent = on ? '⌨ Tắt bàn phím' : '⌨ Bàn phím';
+  $('code').blur(); setTimeout(() => $('code').focus(), 50);
+});
+
+/* Giữ con trỏ ở ô nhập để máy bắn luôn gõ vào đúng chỗ */
+document.addEventListener('click', e => { if (!e.target.closest('button,input,label')) $('code').focus(); });
+
+/* ---------- Camera quét trực tiếp ----------
+   Trang Apps Script nằm trong khung KHÔNG có quyền camera, nên khi bấm "Quét camera"
+   app mở chính nó sang 1 tab riêng (tab "banscan"), tab đó được dùng camera và quét liên tục.
+   Tab quét dùng chung kết nối Google (google.script.run) của tab gốc → giữ tab gốc, đừng đóng. */
+const IN_FRAME = window.top !== window.self;
+const IS_SCAN_TAB = !IN_FRAME && !!window.opener && window.name === 'banscan';
+if (IS_SCAN_TAB){ try{ if (!(window.google && google.script)) window.google = window.opener.google; }catch(e){} }
+
+let qr = null, camOn = false, camLast = '', camLastAt = 0;
+let camBusy = false;
+let camMode = 'one';                   // 'one' = quét 1 mã rồi tắt; 'cont' = quét liên tiếp + đọc giọng nói
+function onCamCode(text){
+  const c = DB ? resolveCode(text) : normCode(text); if (!c) return;   // QR nhiều thông tin → lấy đúng mã Job/IMEI/bill
+  if (camMode === 'cont'){             // quét liên tiếp: camera vẫn bật; mã đang nằm trong khung không bị đọc lặp lại
+    const now = Date.now();
+    if (c === camLast && now - camLastAt < 4000){ camLastAt = now; return; }
+    camLast = c; camLastAt = now;
+    $('live').className = 'wait'; $('live').innerHTML = 'Đang tra…<small>' + esc(c) + '</small>';
+    lastCode = ''; handle(c);
+    return;
+  }
+  if (camBusy) return; camBusy = true;  // quét 1 mã → tắt camera, hiện kết quả; muốn quét nữa bấm "Quét tiếp"
+  stopCam().then(() => { $('btnCam').textContent = '📷 Quét tiếp'; camBusy = false; toTop(); });
+  lastCode = ''; fromCam = true; try{ handle(c); } finally { fromCam = false; }
+}
+
+/* ---------- Giọng nói: CHECK HÀNG EVENT nói khi quét bằng camera (1 mã hoặc liên tiếp); CHECK HÀNG nói mọi lần quét ---------- */
+let fromCam = false;
+const contOn = () => camOn && camMode === 'cont';
+function unlockSpeech(){ try{ const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }catch(e){} }
+function say(t){
+  try{
+    const s = window.speechSynthesis; if (!s) return;
+    s.cancel();
+    const u = new SpeechSynthesisUtterance(t);
+    u.lang = 'vi-VN'; u.rate = 1.05;
+    const v = s.getVoices().find(x => /^vi/i.test(x.lang)); if (v) u.voice = v;
+    s.speak(u);
+  }catch(e){}
+}
+try{ window.speechSynthesis && speechSynthesis.getVoices(); }catch(e){}
+const spell = st => String(st || '').split('').join(' ');      // 496 → "4 9 6" (đọc từng số cho rõ)
+function announce(ok, maST, code, cam){
+  const live = contOn();
+  if (!(cam || fromCam || live)) return;
+  say(ok ? 'Có lệnh đi ST ' + spell(maST) : 'Không chia');
+  if (!live) return;
+  if (ok){ $('live').className = 'ok';  $('live').innerHTML = '✔ CÓ LỆNH – ST ' + esc(maST) + '<small>' + esc(code) + '</small>'; }
+  else   { $('live').className = 'bad'; $('live').innerHTML = '✖ KHÔNG CHIA<small>' + esc(code) + '</small>'; }
+}
+async function startCam(){
+  try{ ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); }catch(e){}   // mở khoá âm thanh
+  if (typeof Html5Qrcode === 'undefined'){ $('res').innerHTML = '<div class="err">Chưa tải được bộ quét, kiểm tra mạng rồi tải lại trang.</div>'; return; }
+  $('cam').classList.add('on'); document.body.classList.add('camon'); window.scrollTo(0,0);
+  qr = qr || new Html5Qrcode('reader', {verbose:false, experimentalFeatures:{useBarCodeDetectorIfSupported:true}});
+  try{
+    await qr.start({facingMode:'environment'},
+      {fps:15, qrbox:(w,h) => ({width:Math.floor(w*.92), height:Math.floor(Math.min(h*.7, w*.55))}), aspectRatio:1.333},
+      onCamCode, () => {});
+    camOn = true; camLast = '';
+    const b = camMode === 'cont' ? $('btnCont') : $('btnCam');
+    b.textContent = '■ Tắt camera'; b.classList.add('on');
+  }catch(err){
+    $('cam').classList.remove('on'); document.body.classList.remove('camon');
+    $('res').innerHTML = '<div class="err">Không mở được camera: ' + esc(err && err.message || err) +
+      '<br>Kiểm tra: cho phép Camera cho trang này (biểu tượng ổ khoá trên thanh địa chỉ) rồi bấm lại. Hoặc dùng nút "Chụp ảnh mã".</div>';
+  }
+}
+async function stopCam(){
+  try{ if (qr && camOn) await qr.stop(); }catch(e){}
+  camOn = false; $('cam').classList.remove('on'); document.body.classList.remove('camon'); $('live').className = '';
+  $('btnCam').textContent = '📷 Quét camera'; $('btnCont').textContent = '🔁 Quét liên tiếp';
+  $('btnCam').classList.remove('on'); $('btnCont').classList.remove('on');
+}
+
+function openScanTab(mode){
+  const w = window.open('', 'banscan');
+  if (!w){ $('res').innerHTML = '<div class="err">Điện thoại chặn mở tab mới. Cho phép "Cửa sổ bật lên" cho trang này hoặc dùng nút "Chụp tem".</div>'; return; }
+  try{ if (w.document.getElementById('code')){ if (w.__setMode) w.__setMode(MODE); w.focus(); return; } }catch(e){}
+  const d = document.documentElement.cloneNode(true);
+  d.querySelectorAll('script:not(#lib):not(#app)').forEach(s => s.remove());
+  d.querySelector('#res').innerHTML = mode === 'cont'
+    ? '<div class="empty">Bấm “🔁 Quét liên tiếp” rồi cho phép dùng camera.<br>Camera quét liên tục, app đọc to kết quả từng mã.</div>'
+    : '<div class="empty">Bấm “📷 Quét camera” rồi cho phép dùng camera.</div>';
+  d.querySelector('#hist').innerHTML = '';
+  w.document.open(); w.document.write('<!DOCTYPE html>' + d.outerHTML); w.document.close();
+}
+
+function camButton(mode){
+  if (IN_FRAME) return openScanTab(mode);
+  if (camOn && camMode === mode) return stopCam();
+  if (camOn) stopCam().then(() => { camMode = mode; startCam(); });
+  else { camMode = mode; startCam(); }
+  if (mode === 'cont') say('Bắt đầu quét'); else unlockSpeech();   // bấm nút = mở khoá giọng nói trên điện thoại
+}
+$('btnCam').addEventListener('click', () => camButton('one'));
+$('btnCont').addEventListener('click', () => camButton('cont'));
+$('mEvent').addEventListener('click', () => { if (MODE !== 'event'){ if (camOn) stopCam(); setMode('event', true); } });
+$('mCheck').addEventListener('click', () => { if (MODE !== 'check'){ if (camOn) stopCam(); setMode('check', true); } });
+
+/* Dự phòng: chụp ảnh mã vạch / QR rồi đọc */
+/* Ảnh điện thoại rất lớn (12–50MP) → bộ đọc mã hay bỏ cuộc. Thu nhỏ ảnh về nhiều cỡ, thử cả xoay 90°. */
+function loadImg(file){
+  return new Promise((ok, no) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); ok(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); no(new Error('Không mở được ảnh')); };
+    img.src = url;
+  });
+}
+function toCanvas(img, maxSide, rot){
+  const s = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.round(img.naturalWidth * s), h = Math.round(img.naturalHeight * s);
+  const cv = document.createElement('canvas'), ctx = cv.getContext('2d');
+  if (rot){ cv.width = h; cv.height = w; ctx.translate(h, 0); ctx.rotate(Math.PI / 2); }
+  else { cv.width = w; cv.height = h; }
+  ctx.drawImage(img, 0, 0, w, h);
+  return cv;
+}
+let q2 = null;
+async function decodeFile(file){
+  const found = [];
+  let img;
+  try{ img = await loadImg(file); }catch(e){ return found; }
+  const tries = [[1600, 0], [1000, 0], [1600, 1], [2400, 0], [700, 0]];
+  for (const [max, rot] of tries){
+    const cv = toCanvas(img, max, rot);
+    if ('BarcodeDetector' in window){                     // Android Chrome: bộ đọc mã có sẵn
+      try{ (await new BarcodeDetector().detect(cv)).forEach(b => b.rawValue && found.push(b.rawValue)); }catch(e){}
+    }
+    if (!found.length && typeof Html5Qrcode !== 'undefined'){   // iPhone / máy không có bộ đọc sẵn
+      try{
+        const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', .92));
+        q2 = q2 || new Html5Qrcode('reader2', {verbose:false});
+        found.push(await q2.scanFile(new File([blob], 'scan.jpg', {type:'image/jpeg'}), false));
+      }catch(e){}
+    }
+    if (found.length) break;
+  }
+  return found;
+}
+const known = c => DB && (isJob(c) || isImei(c) || isBill(c));
+
+/* ---------- Đọc CHỮ trên tem (OCR) – lấy mã Job / IMEI in trên tem, không cần mã vạch ---------- */
+let ocrWorker = null, ocrLoading = null;
+function loadScript(src){
+  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Không tải được ' + src)); document.head.appendChild(s); });
+}
+async function getOcr(){
+  if (ocrWorker) return ocrWorker;
+  ocrLoading = ocrLoading || (async () => {
+    if (typeof Tesseract === 'undefined') await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    const w = await Tesseract.createWorker('eng', 1);
+    await w.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-:/. ', tessedit_pageseg_mode:'11'});
+    ocrWorker = w; return w;
+  })();
+  try{ return await ocrLoading; }catch(e){ ocrLoading = null; throw e; }
+}
+function prepCanvas(img, maxSide, rot, deg){    // ảnh xám + tăng tương phản (+ chỉnh nghiêng deg độ) cho dễ đọc chữ
+  let cv = toCanvas(img, maxSide, rot);
+  if (deg){
+    const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height;
+    const x = c2.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c2.width, c2.height);
+    x.translate(c2.width / 2, c2.height / 2); x.rotate(deg * Math.PI / 180); x.drawImage(cv, -cv.width / 2, -cv.height / 2);
+    cv = c2;
+  }
+  const ctx = cv.getContext('2d');
+  const d = ctx.getImageData(0, 0, cv.width, cv.height), p = d.data;
+  let lo = 255, hi = 0;
+  for (let i = 0; i < p.length; i += 4){ const g = p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11; p[i] = g; if (g < lo) lo = g; if (g > hi) hi = g; }
+  const k = 255 / Math.max(1, hi - lo);
+  for (let i = 0; i < p.length; i += 4){ const g = (p[i] - lo) * k; p[i] = p[i + 1] = p[i + 2] = g; }
+  ctx.putImageData(d, 0, 0);
+  return cv;
+}
+/* Tách các "mã ứng viên" từ chữ đọc được (gộp cả mã bị tách bởi dấu cách) */
+function ocrTokens(text){
+  const out = new Set();
+  String(text).toUpperCase().split(/\n+/).forEach(line => {
+    const parts = line.split(/[^A-Z0-9]+/).filter(Boolean);
+    parts.forEach((t, i) => {
+      if (t.length >= 6) out.add(t);
+      if (i + 1 < parts.length) { const j = t + parts[i + 1]; if (j.length >= 8 && j.length <= 26) out.add(j); }
+    });
+  });
+  return [...out];
+}
+/* Sửa lỗi OCR hay gặp: chữ O↔0, I/L↔1, S↔5, B↔8, Z↔2 (chỉ ở phần SỐ của mã job) */
+function variants(t){
+  const v = new Set([t]);
+  const fixDigits = s => s.replace(/O|Q|D/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/G/g, '6');
+  if (/^JD[A-Z0-9]/.test(t)) v.add(t.slice(0, 3) + fixDigits(t.slice(3)));
+  v.add(t.replace(/O/g, '0'));
+  return [...v];
+}
+function lev(a, b, max){                        // khoảng cách sửa chữ (dừng sớm khi > max)
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({length: b.length + 1}, (_, i) => i);
+  for (let i = 1; i <= a.length; i++){
+    const cur = [i]; let best = i;
+    for (let j = 1; j <= b.length; j++){
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (cur[j] < best) best = cur[j];
+    }
+    if (best > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+function matchTokens(tokens){
+  const exact = [], near = new Map();
+  tokens.forEach(t => variants(t).forEach(v => { if (known(v) && !exact.includes(v)) exact.push(v); }));
+  if (exact.length) return {exact, near: []};
+  const keys = DB.allKeys;
+  tokens.filter(t => t.length >= 8).forEach(t => {
+    const max = t.length >= 12 ? 2 : 1;
+    keys.forEach(k => { const d = lev(t, k, max); if (d <= max && (!near.has(k) || near.get(k) > d)) near.set(k, d); });
+  });
+  return {exact, near: [...near.entries()].sort((a, b) => a[1] - b[1]).map(x => x[0]).slice(0, 6)};
+}
+function bestPick(list){ return list.find(c => DB.tonByJob[c]) || list.find(c => DB.chiaByImei[c]) || list[0]; }
+
+function showChoices(title, list, note){
+  $('res').innerHTML = `<div class="card"><div class="big" style="font-size:20px">${esc(title)}</div>
+    <div class="picks">${list.map(c => `<button type="button" class="pk" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+    <div class="code">${esc(note || '')}</div></div>`;
+  $('res').querySelectorAll('.pk').forEach(b => b.addEventListener('click', () => { lastCode = ''; handle(b.dataset.c); }));
+}
+
+$('photo').addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0]; if (!file) return;
+  if (!DB){ $('res').innerHTML = '<div class="err">Data chưa tải xong, chờ chút rồi chụp lại.</div>'; e.target.value = ''; return; }
+  $('res').innerHTML = '<div class="busy">Đang đọc mã trên tem…</div>';
+  // 1) thử mã vạch/QR trước (nhanh) – chỉ nhận nếu mã có trong data
+  const bc = (await decodeFile(file)).map(normCode).filter(known);
+  if (bc.length){ e.target.value = ''; lastCode = ''; handle(bestPick(bc)); return; }
+  // 2) đọc CHỮ in trên tem
+  let tokens = [];
+  try{
+    $('res').innerHTML = '<div class="busy">Đang đọc chữ trên tem… (lần đầu cần tải bộ đọc chữ, chờ 10–20 giây)</div>';
+    const w = await getOcr();
+    const img = await loadImg(file);
+    const tries = [[0, 0], [0, -3], [0, 3], [0, -6], [0, 6], [1, 0]];   // [xoay 90°, chỉnh nghiêng độ]
+    for (let i = 0; i < tries.length; i++){
+      const [rot, deg] = tries[i];
+      $('res').innerHTML = `<div class="busy">Đang đọc chữ trên tem… (lượt ${i + 1}/${tries.length})</div>`;
+      const {data} = await w.recognize(prepCanvas(img, 1800, rot, deg));
+      tokens = [...new Set(tokens.concat(ocrTokens(data.text)))];
+      const m = matchTokens(tokens);
+      if (m.exact.length){ e.target.value = ''; lastCode = ''; handle(bestPick(m.exact)); return; }
+    }
+    const m = matchTokens(tokens);
+    if (m.near.length){ e.target.value = ''; showChoices('Đọc gần đúng – bấm chọn đúng mã trên tem:', m.near, 'Chữ đọc được: ' + tokens.filter(t => /\d/.test(t)).slice(0, 8).join(' · ')); feedback('warn'); return; }
+  }catch(err){
+    e.target.value = '';
+    $('res').innerHTML = '<div class="err">Không tải được bộ đọc chữ (' + esc(err && err.message || err) + '). Kiểm tra mạng rồi thử lại.</div>';
+    feedback('bad'); return;
+  }
+  e.target.value = '';
+  const cands = tokens.filter(t => t.length >= 8 && /\d/.test(t)).slice(0, 6);
+  if (cands.length) showChoices('Không thấy mã này trong data. Mã đọc được trên tem:', cands, 'Bấm vào mã để tra, hoặc gõ tay vào ô nhập.');
+  else $('res').innerHTML = '<div class="err">Không đọc được mã trên tem. Chụp lại: gần, rõ, đủ sáng, dòng mã Job/IMEI nằm ngang.</div>';
+  feedback('bad');
+});
+
+/* ---------- Tải data ---------- */
+function setInfo(t){ $('info').textContent = t; }
+function loaded(data){
+  DB = build(data); busy = false; $('btnReload').disabled = false;
+  setInfo(`Data: ${data.chia.length} dòng chia ST · ${data.ton.length} tồn đã hoàn tất · ` +
+    (data.chtMissing ? '⚠ chưa có sheet DATA MÁY TỒN CHT' : `${(data.cht || []).length} tồn chưa hoàn tất`) + ` · cập nhật ${data.updated}`);
+}
+function failed(err){ busy = false; $('btnReload').disabled = false; setInfo('Lỗi tải data: ' + (err && err.message || err)); }
+function loadData(){
+  if (busy) return; busy = true; $('btnReload').disabled = true; setInfo('Đang tải data…');
+  if (window.google && google.script && google.script.run){
+    try{ google.script.run.withSuccessHandler(loaded).withFailureHandler(failed).getData(); }
+    catch(e){ failed(IS_SCAN_TAB ? 'Tab app gốc đã đóng – mở lại link app rồi bấm Quét camera' : e); }
+  } else if (window.MOCK_DATA){ setTimeout(() => loaded(window.MOCK_DATA), 200); }
+  else failed('Không chạy trong Google Apps Script');
+}
+$('btnReload').addEventListener('click', loadData);
+
+setInterval(loadData, 5 * 60 * 1000);   // tự cập nhật data mỗi 5 phút
+setMode(MODE, false, IS_SCAN_TAB); drawHist(); loadData(); $('code').focus();
+}
+</script>
+</body>
+</html>
