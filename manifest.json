@@ -1,6 +1,6 @@
 {
-  "name": "Check Event và tồn kho",
-  "short_name": "Check Event và tồn kho",
+  "name": "Check Event",
+  "short_name": "Check Event",
   "description": "Tra lệnh chia event và check hàng tồn kho bằng mã Job, IMEI, mã bill GNNB",
   "lang": "vi",
   "start_url": "./",
