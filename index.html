@@ -222,7 +222,7 @@ function findByModel(model){
 function lookup(raw){
   const code = normCode(raw);
   const res = {code, job:'', imei:'', ton:null};
-  const tonJob = DB.tonByJob[code];
+  const tonJob = DB.tonByJob[code] || DB.chtByJob[code];   // mã job → máy tồn (đã HT, không có thì chưa HT) → lấy IMEI
 
   if (tonJob){                                   // 1) Bắn MÃ JOB có trong data máy tồn
     const t = tonJob[0]; res.ton = t; res.job = t.job; res.imei = t.imei;
@@ -242,13 +242,13 @@ function lookup(raw){
 
   const hitImei = DB.chiaByImei[code];            // 2) Bắn IMEI -> tra thẳng data chia
   if (hitImei){
-    const t = (DB.tonByImei[code] || [])[0];
+    const t = (DB.tonByImei[code] || DB.chtByImei[code] || [])[0];
     return {...res, ton:t || null, job:t ? t.job : hitImei[0].job, imei:code, type:'ok', rows:hitImei, by:'IMEI'};
   }
   const hitJob = DB.chiaByJob[code];              // 3) Mã job có trong data chia (không có trong tồn)
   if (hitJob) return {...res, job:code, imei:hitJob[0].imei, type:'ok', rows:hitJob, by:'Mã Job'};
 
-  const tonImei = DB.tonByImei[code];             // 4) IMEI có trong máy tồn nhưng không có lệnh chia
+  const tonImei = DB.tonByImei[code] || DB.chtByImei[code];   // 4) IMEI có trong máy tồn nhưng không có lệnh chia
   if (tonImei){ const t = tonImei[0]; return {...res, ton:t, job:t.job, imei:code, type:'bad'}; }
 
   return {...res, type:'bad', unknown:true};      // 5) Không có ở đâu cả
@@ -316,7 +316,7 @@ function render(r){
     const x = r.rows[0];
     h = `<div class="card ok"><div class="big">✔ CÓ LỆNH CHIA</div>
       <div class="st">${esc(x.maST)} – ${esc(x.tenST)}</div>
-      <div class="okx">${stBox(x.maST, null)}</div>
+      <div class="okx">${stBox()}</div>
       ${kv([['Tên sản phẩm', x.tenSP], ['Nhóm hàng', x.nhom], ['Mã Job', r.job || x.job], ['IMEI', r.imei || x.imei], ['Khớp theo', r.by]])}
       ${r.rows.length > 1 ? '<div class="list"><b>⚠ Có ' + r.rows.length + ' dòng lệnh chia:</b>' + r.rows.map(y => `<div>${esc(y.maST)} – ${esc(y.tenST)} · ${esc(y.job)}</div>`).join('') + '</div>' : ''}
     </div>`;
@@ -334,11 +334,11 @@ function render(r){
         if (normCode(lastCode) !== r.code) return;           // đã bắn mã khác
         $('res').innerHTML = html;
         feedback(res.full || res.dup ? 'bad' : 'warn');
-        if (res.full){ if (cam || fromCam || contOn()) say('Đủ lệnh, không chia thêm'); liveNote('bad', '✔ ĐỦ LỆNH – KHÔNG CHIA THÊM', r.code); }
+        if (res.full){ if (cam || fromCam || contOn()) say('Cảnh báo. Đã bắn đủ số lượng, không chia thêm'); liveNote('bad', '⚠ ĐÃ ĐỦ SL – KHÔNG CHIA THÊM', r.code); }
         else announce(true, res.st && res.st.maST, r.code, cam);
-        const tot = res.st ? DB.stTotal[res.st.maST] || 0 : 0;
+        const c = res.st ? r.cands.find(x => x.maST === res.st.maST) : null, n = c ? (res.scanned[c.maST] || 0) : 0;
         if (res.dup){ sayMore('Trùng job', cam); liveNote('bad', '⚠ TRÙNG JOB – ST ' + (res.st ? res.st.maST : ''), r.code); }
-        else if (!res.full && tot && res.done >= tot){ sayMore('Đủ lệnh S T ' + spell(res.st.maST), cam); liveNote('ok', '✔ ĐỦ LỆNH – ST ' + res.st.maST, r.code); }
+        else if (!res.full && c && n >= c.qty){ sayMore('Đủ số lượng ' + c.qty + ' máy', cam); liveNote('ok', '✔ ĐỦ SL ' + n + '/' + c.qty + ' – ST ' + c.maST, r.code); }
       })
       .catch(err => { $('res').insertAdjacentHTML('beforeend', '<div class="err">Không ghi nhận được lượt bắn (' + esc(err && err.message || err) + '). Bắn lại mã này.</div>'); feedback('bad');
         if (contOn()){ say('Lỗi, quét lại'); $('live').className = 'bad'; $('live').innerHTML = 'LỖI GHI NHẬN – QUÉT LẠI<small>' + esc(r.code) + '</small>'; camLast = ''; } });
@@ -359,25 +359,18 @@ function render(r){
     label: r.type === 'ok' ? 'CÓ LỆNH CHIA' : 'KHÔNG CÓ LỆNH CHIA EVENT', maST:x.maST || '', tenST:x.tenST || ''})
     .then(res => {
       if (!res) return;
-      const tot = DB.stTotal[x.maST] || 0, full = r.type === 'ok' && tot && res.done >= tot;
-      const same = normCode(lastCode) === r.code, box = $('res').querySelector('.okx');
-      if (r.type === 'ok' && same && box) box.innerHTML = stBox(x.maST, res);
+      const same = normCode(lastCode) === r.code;
       if (res.dup && same) $('res').querySelector('.card').insertAdjacentHTML('afterbegin', '<div class="alarm">⚠ TRÙNG JOB – job này đã bắn trước đó' + (r.type === 'ok' ? ', không đếm thêm' : '') + '</div>');
       if (same) hEntry.html = $('res').innerHTML;
-      if (res.dup){ hEntry.st = 'TRÙNG JOB'; hEntry.type = 'bad'; }
-      else if (full) hEntry.st = 'ĐỦ LỆNH ' + x.maST;
-      saveHist();
-      if (!same) return;
-      if (res.dup){ feedback('bad'); sayMore('Trùng job', cam); liveNote('bad', '⚠ TRÙNG JOB', r.code); }
-      else if (full){ sayMore('Đủ lệnh S T ' + spell(x.maST), cam); liveNote('ok', '✔ ĐỦ LỆNH – ST ' + x.maST, r.code); }
+      if (res.dup){ hEntry.st = 'TRÙNG JOB'; hEntry.type = 'bad'; saveHist(); }
+      if (!same || !res.dup) return;
+      feedback('bad'); sayMore('Trùng job', cam); liveNote('bad', '⚠ TRÙNG JOB', r.code);
     }).catch(() => {});
 }
 
-/* Ô số lượng về ST: tổng SL lệnh chia về ST / số job đã bắn về ST; bắn đủ → ĐỦ LỆNH */
-function stBox(maST, res){
-  const tot = DB.stTotal[maST] || 0, done = res ? res.done : null;
-  return (res && tot && done >= tot ? `<div class="alarm" style="background:#15803d">✔ ĐỦ LỆNH – ST ${esc(maST)} đã đủ ${tot} sản phẩm</div>` : '') +
-    `<div class="qty"><div><small>SL về ST</small><b>${tot}</b></div><div><small>Đã bắn</small><b>${res ? esc(done) : '…'}</b></div></div>`;
+/* Máy CÓ IMEI: 1 IMEI = 1 sản phẩm chia về ST → SL chia 1, bắn là đủ 1 */
+function stBox(){
+  return `<div class="qty"><div><small>SL chia</small><b>1</b></div><div><small>Đã bắn</small><b>1</b></div><div><small>Còn thiếu</small><b>0</b></div></div>`;
 }
 /* Đọc thêm câu sau câu báo ST (không cắt câu đang đọc) */
 function sayMore(t, cam){
@@ -394,17 +387,16 @@ function liveNote(cls, txt, code){
 function warnCard(r, res){
   const t = r.ton, sc = res ? res.scanned : null;
   const st = res ? res.st : r.cands[0];
-  const qtyTxt = c => sc ? `${sc[c.maST] || 0}/${c.qty}` : `…/${c.qty}`;
+  const qtyTxt = c => sc ? `${sc[c.maST] || 0}/${c.qty}` + (c.qty > (sc[c.maST] || 0) ? ` (thiếu ${c.qty - (sc[c.maST] || 0)})` : ' (đủ)') : `…/${c.qty}`;
   let top = '';
-  if (res && res.full) top = `<div class="alarm">✔ ĐỦ LỆNH – ĐÃ BẮN ĐỦ SỐ LƯỢNG CHIA MODEL NÀY, KHÔNG CHIA THÊM</div>`;
+  if (res && res.full) top = `<div class="alarm">⚠ CẢNH BÁO: ĐÃ BẮN ĐỦ SỐ LƯỢNG CHIA MODEL NÀY – KHÔNG CHIA THÊM</div>`;
   else if (res && res.dup) top = `<div class="alarm">⚠ TRÙNG JOB – job này đã bắn trước đó, không đếm thêm (vẫn thuộc ST dưới đây)</div>`;
   const cur = (!res || !res.full) && st ? r.cands.find(c => c.maST === st.maST) || st : null;
-  const tot = cur ? DB.stTotal[cur.maST] || 0 : 0;
+  const done = cur && sc ? (sc[cur.maST] || 0) : null;
   return `<div class="card warn"><div class="big">SP KHÔNG IMEI CÓ LỆNH EVENT</div>${top}
     ${cur ? `<div class="st">${esc(cur.maST)} – ${esc(cur.tenST)}</div>
-      ${res && !res.dup && tot && res.done >= tot ? `<div class="alarm" style="background:#15803d">✔ ĐỦ LỆNH – ST ${esc(cur.maST)} đã đủ ${tot} sản phẩm</div>` : ''}
-      <div class="qty"><div><small>SL model</small><b>${esc(cur.qty)}</b></div><div><small>Đã bắn</small><b>${sc ? esc(sc[cur.maST] || 0) : '…'}</b></div>
-        <div><small>Cả ST</small><b>${res ? esc(res.done) : '…'}/${tot}</b></div></div>` : ''}
+      ${res && !res.dup && done >= cur.qty ? `<div class="alarm" style="background:#15803d">✔ ĐÃ ĐỦ SỐ LƯỢNG: ${done}/${esc(cur.qty)} – model này về ST ${esc(cur.maST)} đã đủ</div>` : ''}
+      <div class="qty"><div><small>SL chia</small><b>${esc(cur.qty)}</b></div><div><small>Đã bắn</small><b>${done != null ? esc(done) : '…'}</b></div><div${done != null && cur.qty - done > 0 ? ' style="color:#b91c1c"' : ''}><small>Còn thiếu</small><b>${done != null ? Math.max(0, cur.qty - done) : '…'}</b></div></div>` : ''}
     ${kv([['Model', t.model], ['Mã ST', cur ? cur.maST : ''], ['Tên ST', cur ? cur.tenST : ''], ['Mã Job', t.job]])}
     ${r.cands.length > 1 || (res && res.full) ? '<div class="list"><b>Lệnh chia model này (đã bắn / SL chia):</b>' + r.cands.map(c => `<div>${esc(c.maST)} – ${esc(c.tenST)}: <b>${esc(qtyTxt(c))}</b></div>`).join('') + '</div>' : ''}
     ${res ? '' : '<div class="list">Đang ghi nhận lượt bắn…</div>'}
@@ -496,11 +488,11 @@ function resolveCode(raw){
   const toks = [...new Set(String(raw).toUpperCase().split(/[^A-Z0-9]+/).filter(t => t.length >= 6))];
   return toks.find(isJob) || toks.find(isImei) || toks.find(isBill) || whole;
 }
-/* Tra lệnh chia cho 1 máy trong bill: theo mã job, không ra thì theo IMEI */
+/* Tra lệnh chia cho 1 máy trong bill: ƯU TIÊN IMEI; máy không IMEI (hoặc IMEI không ra) thì theo mã job → model */
 function lookupRow(t){
-  let r = normCode(t.job) ? lookup(t.job) : null;
-  if ((!r || r.unknown) && normCode(t.imei)) r = lookup(t.imei);
-  if (r && r.unknown && !r.ton) r.ton = t;                // máy chỉ có ở tồn chưa hoàn tất → vẫn hiện model / trạng thái
+  let r = normCode(t.imei) ? lookup(t.imei) : null;
+  if ((!r || r.type === 'bad') && normCode(t.job)){ const r2 = lookup(t.job); if (!r || r2.type !== 'bad') r = r2; }
+  if (r && !r.ton) r.ton = t;                             // vẫn hiện model / trạng thái của máy trong bill
   return r || lookup(t.job);
 }
 
@@ -527,7 +519,7 @@ function renderBill(bill, rows){
       if (it.res.full) return `<div class="card bad"><div class="big">ĐÃ ĐỦ SỐ LƯỢNG CHIA</div>${kv([['Mã Job', t.job], ['Model', t.model]])}</div>`;
       const st = r.cands.find(c => c.maST === it.res.st.maST) || it.res.st, sc = it.res.scanned || {};
       return `<div class="card warn"><div class="big">SP KHÔNG IMEI – ST ${esc(st.maST)}</div>
-        ${kv([['Mã Job', t.job], ['Model', t.model], ['Tên ST', st.tenST], ['Đã bắn / SL chia', (sc[st.maST] || 0) + ' / ' + st.qty]])}
+        ${kv([['Mã Job', t.job], ['Model', t.model], ['Tên ST', st.tenST], ['Đã bắn / SL chia', (sc[st.maST] || 0) + ' / ' + st.qty], ['Còn thiếu', String(Math.max(0, st.qty - (sc[st.maST] || 0)))]])}
         ${it.res.dup ? '<div class="note">Job này đã bắn trước đó (không đếm thêm)</div>' : ''}</div>`;
     }
     return `<div class="card bad"><div class="big">✖ KHÔNG CÓ LỆNH CHIA EVENT</div>
