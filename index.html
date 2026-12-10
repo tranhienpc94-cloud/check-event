@@ -72,6 +72,16 @@ button:disabled{opacity:.5}
 .qty{display:flex;gap:10px;margin:0 0 12px}
 .qty div{flex:1;background:rgba(255,255,255,.55);border-radius:10px;padding:8px 12px;text-align:center}
 .qty small{display:block;font-size:13px;font-weight:600}.qty b{font-size:34px;line-height:1.1}
+.stp{margin-top:12px;padding-top:10px;border-top:2px dashed rgba(0,0,0,.2)}
+.stp-h{font-weight:800;font-size:16px;margin-bottom:8px}.stp .qty b{font-size:28px}
+.stp details{background:rgba(255,255,255,.7);border-radius:8px;padding:6px 8px;color:#111}
+.stp summary{font-weight:800;color:#b91c1c;cursor:pointer}
+.stp-w{max-height:340px;overflow:auto;margin-top:6px}
+.stp-t{width:100%;border-collapse:collapse;font-size:13px}
+.stp-t th,.stp-t td{border-bottom:1px solid #ddd;padding:4px 5px;text-align:left;vertical-align:top;word-break:break-word}
+.stp-t td:nth-child(2){white-space:nowrap;font-weight:700}.stp-t td:nth-child(3){font-size:12px}
+.stp-t th{background:#f1f5f9;position:sticky;top:0}
+.stp-ok{background:#15803d;color:#fff;font-weight:800;padding:8px 10px;border-radius:8px}
 .alarm{background:var(--bad);color:#fff;font-weight:800;font-size:18px;padding:10px 12px;border-radius:8px;margin-bottom:10px}
 .note{background:rgba(255,255,255,.6);font-weight:600;padding:8px 10px;border-radius:8px;margin-bottom:8px;font-size:14px}
 .st{font-size:22px;font-weight:800;margin:4px 0 8px}
@@ -361,6 +371,7 @@ function render(r){
       if (!res) return;
       const same = normCode(lastCode) === r.code;
       if (res.dup && same) $('res').querySelector('.card').insertAdjacentHTML('afterbegin', '<div class="alarm">⚠ TRÙNG JOB – job này đã bắn trước đó' + (r.type === 'ok' ? ', không đếm thêm' : '') + '</div>');
+      if (same && r.type === 'ok' && res.stLog) $('res').querySelector('.card').insertAdjacentHTML('beforeend', stPanel(x.maST, res.stLog));
       if (same) hEntry.html = $('res').innerHTML;
       if (res.dup){ hEntry.st = 'TRÙNG JOB'; hEntry.type = 'bad'; saveHist(); }
       if (!same || !res.dup) return;
@@ -371,6 +382,35 @@ function render(r){
 /* Máy CÓ IMEI: 1 IMEI = 1 sản phẩm chia về ST → SL chia 1, bắn là đủ 1 */
 function stBox(){
   return `<div class="qty"><div><small>SL chia</small><b>1</b></div><div><small>Đã bắn</small><b>1</b></div><div><small>Còn thiếu</small><b>0</b></div></div>`;
+}
+/* Tổng lệnh chia của cả ST: tổng SL, đã bắn, chưa bắn + danh sách job/IMEI/sản phẩm còn thiếu.
+   log = [{j: job, i: imei, k: key model}] các job đã bắn (được đếm) về ST, server trả về */
+function stPanel(maST, log){
+  if (!maST || !log) return '';
+  const rows = DB.chia.filter(r => String(r.maST) === String(maST));
+  if (!rows.length) return '';
+  const jobs = new Set(log.map(x => normCode(x.j))), imeis = new Set(log.map(x => normCode(x.i)).filter(Boolean));
+  const keyN = {}; log.forEach(x => { if (x.k) keyN[x.k] = (keyN[x.k] || 0) + 1; });
+  let total = 0, done = 0; const miss = [], grp = {};
+  rows.forEach(r => {
+    total += r.qty;
+    const im = normCode(r.imei);
+    if (im){
+      if (imeis.has(im) || jobs.has(normCode(r.job))) done += r.qty; else miss.push({job:r.job, imei:r.imei, sp:r.tenSP, n:r.qty});
+    } else (grp[r._n] = grp[r._n] || {sp:r.tenSP, job:r.job, q:0}).q += r.qty;   // không IMEI: gom theo model
+  });
+  Object.keys(grp).forEach(k => {
+    const g = grp[k], d = Math.min(g.q, keyN[k] || 0);
+    done += d; if (g.q > d) miss.push({job:'', imei:'', sp:g.sp, n:g.q - d, model:true});
+  });
+  const left = total - done, nMiss = miss.reduce((s, x) => s + x.n, 0);
+  return `<div class="stp"><div class="stp-h">📦 LỆNH CHIA CẢ ST ${esc(maST)}</div>
+    <div class="qty"><div><small>Tổng lệnh chia</small><b>${total}</b></div><div><small>Đã bắn</small><b>${done}</b></div>
+    <div${left > 0 ? ' style="color:#b91c1c"' : ''}><small>Chưa bắn</small><b>${left}</b></div></div>
+    ${miss.length ? `<details${miss.length <= 15 ? ' open' : ''}><summary>Thiếu ${nMiss} sản phẩm (${miss.length} dòng) – bấm để xem</summary>
+      <div class="stp-w"><table class="stp-t"><tr><th>#</th><th>Job</th><th>IMEI</th><th>Sản phẩm</th><th>SL</th></tr>${miss.map((x, i) =>
+        `<tr><td>${i + 1}</td><td>${esc(x.job || '–')}</td><td>${esc(x.imei || (x.model ? 'không IMEI' : '–'))}</td><td>${esc(x.sp)}</td><td>${x.n}</td></tr>`).join('')}</table></div></details>`
+      : '<div class="stp-ok">✔ ST này đã bắn đủ toàn bộ lệnh chia</div>'}</div>`;
 }
 /* Đọc thêm câu sau câu báo ST (không cắt câu đang đọc) */
 function sayMore(t, cam){
@@ -400,6 +440,7 @@ function warnCard(r, res){
     ${kv([['Model', t.model], ['Mã ST', cur ? cur.maST : ''], ['Tên ST', cur ? cur.tenST : ''], ['Mã Job', t.job]])}
     ${r.cands.length > 1 || (res && res.full) ? '<div class="list"><b>Lệnh chia model này (đã bắn / SL chia):</b>' + r.cands.map(c => `<div>${esc(c.maST)} – ${esc(c.tenST)}: <b>${esc(qtyTxt(c))}</b></div>`).join('') + '</div>' : ''}
     ${res ? '' : '<div class="list">Đang ghi nhận lượt bắn…</div>'}
+    ${res && cur ? stPanel(cur.maST, res.stLog) : ''}
   </div>`;
 }
 
