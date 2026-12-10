@@ -487,12 +487,30 @@ $('hist').addEventListener('click', e => {
 });
 function addHist(r){
   const now = new Date(), p = n => String(n).padStart(2, '0');
-  const h = {code:r.code, type:r.type, st: r.st != null ? r.st : (r.type !== 'bad' ? r.rows[0].maST : ''), time: now.toTimeString().slice(0,8),
+  const h = {code:r.code, job:r.job || '', type:r.type, st: r.st != null ? r.st : (r.type !== 'bad' ? r.rows[0].maST : ''), time: now.toTimeString().slice(0,8),
     day: p(now.getDate()) + '/' + p(now.getMonth() + 1), html: $('res').innerHTML};
   if (MODE === 'check'){ HISTC.unshift(h); HISTC = HISTC.slice(0, 15); }
   else { HIST.unshift(h); HIST = HIST.slice(0, 50); }
   saveHist();
   return h;
+}
+/* Đồng bộ lịch sử CHECK EVENT theo sheet BẮN (mỗi lần tải / cập nhật data):
+   dòng nào còn trên sheet thì hiện (mới nhất trên cùng), sheet xoá thì lịch sử app cũng mất.
+   Lượt quét trên máy này giữ chi tiết đã lưu; lượt từ máy khác hiện theo thông tin cột B–E của sheet. */
+function syncHist(ban){
+  if (!Array.isArray(ban)) return;               // không đọc được sheet → giữ nguyên
+  const used = new Set(), out = [];
+  ban.slice().reverse().forEach(row => {
+    const a = normCode(row[0]);
+    const i = HIST.findIndex((x, k) => !used.has(k) && (normCode(x.code) === a || (x.job && normCode(x.job) === a)));
+    if (i >= 0){ used.add(i); out.push(HIST[i]); return; }
+    const has = !!row[1], dup = !!row[4];
+    out.push({code:row[0], job:row[0], type: dup ? 'bad' : has ? 'ok' : 'bad', st: dup ? 'TRÙNG JOB' : has ? row[1] : 'KHÔNG LỆNH', time:'', day:'',
+      html:`<div class="code">Mã quét: <b>${esc(row[0])}</b> · từ sheet BẮN</div><div class="card ${has && !dup ? 'ok' : 'bad'}"><div class="big">${has ? (dup ? '⚠ ' + esc(row[4]) : '✔ CÓ LỆNH CHIA') : '✖ KHÔNG CÓ LỆNH CHIA EVENT'}</div>
+        ${has ? `<div class="st">${esc(row[1])} – ${esc(row[2])}</div>` : ''}${kv([['Tên sản phẩm', row[3]], ['Mã job', row[5] || row[0]]])}</div>`});
+  });
+  HIST = out.slice(0, 50);
+  saveHist();
 }
 function saveHist(){
   try{ localStorage.setItem('banEventHist', JSON.stringify(HIST)); localStorage.setItem('banCheckHist', JSON.stringify(HISTC)); }catch(e){}
@@ -941,6 +959,7 @@ function loaded(data){
   DB = build(data); busy = false; $('btnReload').disabled = false;
   setInfo(`Data: ${data.chia.length} dòng chia ST · ${data.ton.length} tồn đã hoàn tất · ` +
     (data.chtMissing ? '⚠ chưa có sheet DATA MÁY TỒN CHT' : `${(data.cht || []).length} tồn chưa hoàn tất`) + ` · cập nhật ${data.updated}`);
+  syncHist(data.ban);
 }
 function failed(err){ busy = false; $('btnReload').disabled = false; setInfo('Lỗi tải data: ' + (err && err.message || err)); }
 function loadData(){
