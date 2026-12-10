@@ -76,6 +76,7 @@ button:disabled{opacity:.5}
 .stp-h{font-weight:800;font-size:16px;margin-bottom:8px}.stp .qty b{font-size:28px}
 .stp details{background:rgba(255,255,255,.7);border-radius:8px;padding:6px 8px;color:#111}
 .stp summary{font-weight:800;color:#b91c1c;cursor:pointer}
+.stp details+details,.stp .stp-ok+details{margin-top:8px}.stp .stp-d summary{color:#15803d}
 .stp-w{max-height:340px;overflow:auto;margin-top:6px}
 .stp-t{width:100%;border-collapse:collapse;font-size:13px}
 .stp-t th,.stp-t td{border-bottom:1px solid #ddd;padding:4px 5px;text-align:left;vertical-align:top;word-break:break-word}
@@ -404,13 +405,21 @@ function stPanel(maST, log){
     done += d; if (g.q > d) miss.push({job:'', imei:'', sp:g.sp, n:g.q - d, model:true});
   });
   const left = total - done, nMiss = miss.reduce((s, x) => s + x.n, 0);
+  // danh sách đã bắn: job, IMEI, tên sản phẩm (tra từ lệnh chia của ST)
+  const shot = log.map(x => {
+    const r = rows.find(r => (x.i && normCode(r.imei) === normCode(x.i)) || normCode(r.job) === normCode(x.j));
+    return {job: x.j, imei: x.i || (r && r.imei) || '', sp: r ? r.tenSP : (x.k && grp[x.k] ? grp[x.k].sp : '')};
+  });
+  const shotHtml = shot.length ? `<details class="stp-d"><summary>Đã bắn ${shot.length} job – bấm để xem</summary>
+      <div class="stp-w"><table class="stp-t"><tr><th>#</th><th>Job</th><th>IMEI</th><th>Sản phẩm</th></tr>${shot.map((x, i) =>
+        `<tr><td>${i + 1}</td><td>${esc(x.job || '–')}</td><td>${esc(x.imei || 'không IMEI')}</td><td>${esc(x.sp || '–')}</td></tr>`).join('')}</table></div></details>` : '';
   return `<div class="stp"><div class="stp-h">📦 LỆNH CHIA CẢ ST ${esc(maST)}</div>
     <div class="qty"><div><small>Tổng lệnh chia</small><b>${total}</b></div><div><small>Đã bắn</small><b>${done}</b></div>
     <div${left > 0 ? ' style="color:#b91c1c"' : ''}><small>Chưa bắn</small><b>${left}</b></div></div>
     ${miss.length ? `<details${miss.length <= 15 ? ' open' : ''}><summary>Thiếu ${nMiss} sản phẩm (${miss.length} dòng) – bấm để xem</summary>
       <div class="stp-w"><table class="stp-t"><tr><th>#</th><th>Job</th><th>IMEI</th><th>Sản phẩm</th><th>SL</th></tr>${miss.map((x, i) =>
         `<tr><td>${i + 1}</td><td>${esc(x.job || '–')}</td><td>${esc(x.imei || (x.model ? 'không IMEI' : '–'))}</td><td>${esc(x.sp)}</td><td>${x.n}</td></tr>`).join('')}</table></div></details>`
-      : '<div class="stp-ok">✔ ST này đã bắn đủ toàn bộ lệnh chia</div>'}</div>`;
+      : '<div class="stp-ok">✔ ST này đã bắn đủ toàn bộ lệnh chia</div>'}${shotHtml}</div>`;
 }
 /* Đọc thêm câu sau câu báo ST (không cắt câu đang đọc) */
 function sayMore(t, cam){
