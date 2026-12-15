@@ -76,7 +76,6 @@ button:disabled{opacity:.5}
 .stp-h{font-weight:800;font-size:16px;margin-bottom:8px}.stp .qty b{font-size:28px}
 .stp details{background:rgba(255,255,255,.7);border-radius:8px;padding:6px 8px;color:#111}
 .stp summary{font-weight:800;color:#b91c1c;cursor:pointer}
-.stp details+details,.stp .stp-ok+details{margin-top:8px}.stp .stp-d summary{color:#15803d}
 .stp-w{max-height:340px;overflow:auto;margin-top:6px}
 .stp-t{width:100%;border-collapse:collapse;font-size:13px}
 .stp-t th,.stp-t td{border-bottom:1px solid #ddd;padding:4px 5px;text-align:left;vertical-align:top;word-break:break-word}
@@ -319,6 +318,8 @@ function renderCheck(c){
 }
 
 /* ---------- Hiển thị ---------- */
+/* Mã phiếu (cột "Mã phiếu" của Data đi ST) của các dòng lệnh chia về 1 ST, bỏ trùng */
+const phieuOf = (rows, maST) => [...new Set((rows || []).filter(y => maST == null || String(y.maST) === String(maST)).map(y => y.maPhieu).filter(Boolean))].join(', ');
 const kv = pairs => '<div class="kv">' + pairs.filter(p => p[1]).map(p => `<span>${esc(p[0])}</span><b>${esc(p[1])}</b>`).join('') + '</div>';
 
 function render(r){
@@ -328,8 +329,8 @@ function render(r){
     h = `<div class="card ok"><div class="big">✔ CÓ LỆNH CHIA</div>
       <div class="st">${esc(x.maST)} – ${esc(x.tenST)}</div>
       <div class="okx">${stBox()}</div>
-      ${kv([['Tên sản phẩm', x.tenSP], ['Nhóm hàng', x.nhom], ['Mã Job', r.job || x.job], ['IMEI', r.imei || x.imei], ['Khớp theo', r.by]])}
-      ${r.rows.length > 1 ? '<div class="list"><b>⚠ Có ' + r.rows.length + ' dòng lệnh chia:</b>' + r.rows.map(y => `<div>${esc(y.maST)} – ${esc(y.tenST)} · ${esc(y.job)}</div>`).join('') + '</div>' : ''}
+      ${kv([['Mã phiếu', x.maPhieu], ['Tên sản phẩm', x.tenSP], ['Nhóm hàng', x.nhom], ['Mã Job', r.job || x.job], ['IMEI', r.imei || x.imei], ['Khớp theo', r.by]])}
+      ${r.rows.length > 1 ? '<div class="list"><b>⚠ Có ' + r.rows.length + ' dòng lệnh chia:</b>' + r.rows.map(y => `<div>${esc(y.maST)} – ${esc(y.tenST)} · ${esc(y.job)}${y.maPhieu ? ' · phiếu ' + esc(y.maPhieu) : ''}</div>`).join('') + '</div>' : ''}
     </div>`;
   } else if (r.type === 'warn'){
     // gom lệnh chia theo ST: số lượng chia = số dòng của model đó về ST
@@ -397,29 +398,24 @@ function stPanel(maST, log){
     total += r.qty;
     const im = normCode(r.imei);
     if (im){
-      if (imeis.has(im) || jobs.has(normCode(r.job))) done += r.qty; else miss.push({job:r.job, imei:r.imei, sp:r.tenSP, n:r.qty});
-    } else (grp[r._n] = grp[r._n] || {sp:r.tenSP, job:r.job, q:0}).q += r.qty;   // không IMEI: gom theo model
+      if (imeis.has(im) || jobs.has(normCode(r.job))) done += r.qty; else miss.push({job:r.job, imei:r.imei, sp:r.tenSP, n:r.qty, ph:r.maPhieu});
+    } else (grp[r._n] = grp[r._n] || {sp:r.tenSP, job:r.job, q:0, rows:[]}).rows.push(r);   // không IMEI: gom theo model
   });
-  Object.keys(grp).forEach(k => {
-    const g = grp[k], d = Math.min(g.q, keyN[k] || 0);
-    done += d; if (g.q > d) miss.push({job:'', imei:'', sp:g.sp, n:g.q - d, model:true});
+  Object.keys(grp).forEach(k => {   // số đã bắn chia lần lượt cho các phiếu (phiếu trước đủ rồi mới tới phiếu sau)
+    let left = keyN[k] || 0;
+    grp[k].rows.forEach(r => {
+      const d = Math.min(r.qty, left); left -= d; done += d;
+      if (r.qty > d) miss.push({job:'', imei:'', sp:r.tenSP, n:r.qty - d, model:true, ph:r.maPhieu});
+    });
   });
   const left = total - done, nMiss = miss.reduce((s, x) => s + x.n, 0);
-  // danh sách đã bắn: job, IMEI, tên sản phẩm (tra từ lệnh chia của ST)
-  const shot = log.map(x => {
-    const r = rows.find(r => (x.i && normCode(r.imei) === normCode(x.i)) || normCode(r.job) === normCode(x.j));
-    return {job: x.j, imei: x.i || (r && r.imei) || '', sp: r ? r.tenSP : (x.k && grp[x.k] ? grp[x.k].sp : '')};
-  });
-  const shotHtml = shot.length ? `<details class="stp-d"><summary>Đã bắn ${shot.length} job – bấm để xem</summary>
-      <div class="stp-w"><table class="stp-t"><tr><th>#</th><th>Job</th><th>IMEI</th><th>Sản phẩm</th></tr>${shot.map((x, i) =>
-        `<tr><td>${i + 1}</td><td>${esc(x.job || '–')}</td><td>${esc(x.imei || 'không IMEI')}</td><td>${esc(x.sp || '–')}</td></tr>`).join('')}</table></div></details>` : '';
   return `<div class="stp"><div class="stp-h">📦 LỆNH CHIA CẢ ST ${esc(maST)}</div>
     <div class="qty"><div><small>Tổng lệnh chia</small><b>${total}</b></div><div><small>Đã bắn</small><b>${done}</b></div>
     <div${left > 0 ? ' style="color:#b91c1c"' : ''}><small>Chưa bắn</small><b>${left}</b></div></div>
     ${miss.length ? `<details${miss.length <= 15 ? ' open' : ''}><summary>Thiếu ${nMiss} sản phẩm (${miss.length} dòng) – bấm để xem</summary>
-      <div class="stp-w"><table class="stp-t"><tr><th>#</th><th>Job</th><th>IMEI</th><th>Sản phẩm</th><th>SL</th></tr>${miss.map((x, i) =>
-        `<tr><td>${i + 1}</td><td>${esc(x.job || '–')}</td><td>${esc(x.imei || (x.model ? 'không IMEI' : '–'))}</td><td>${esc(x.sp)}</td><td>${x.n}</td></tr>`).join('')}</table></div></details>`
-      : '<div class="stp-ok">✔ ST này đã bắn đủ toàn bộ lệnh chia</div>'}${shotHtml}</div>`;
+      <div class="stp-w"><table class="stp-t"><tr><th>#</th><th>Job</th><th>IMEI</th><th>Sản phẩm</th><th>SL</th><th>Mã phiếu</th></tr>${miss.map((x, i) =>
+        `<tr><td>${i + 1}</td><td>${esc(x.job || '–')}</td><td>${esc(x.imei || (x.model ? 'không IMEI' : '–'))}</td><td>${esc(x.sp)}</td><td>${x.n}</td><td>${esc(x.ph || '–')}</td></tr>`).join('')}</table></div></details>`
+      : '<div class="stp-ok">✔ ST này đã bắn đủ toàn bộ lệnh chia</div>'}</div>`;
 }
 /* Đọc thêm câu sau câu báo ST (không cắt câu đang đọc) */
 function sayMore(t, cam){
@@ -446,7 +442,7 @@ function warnCard(r, res){
     ${cur ? `<div class="st">${esc(cur.maST)} – ${esc(cur.tenST)}</div>
       ${res && !res.dup && done >= cur.qty ? `<div class="alarm" style="background:#15803d">✔ ĐÃ ĐỦ SỐ LƯỢNG: ${done}/${esc(cur.qty)} – model này về ST ${esc(cur.maST)} đã đủ</div>` : ''}
       <div class="qty"><div><small>SL chia</small><b>${esc(cur.qty)}</b></div><div><small>Đã bắn</small><b>${done != null ? esc(done) : '…'}</b></div><div${done != null && cur.qty - done > 0 ? ' style="color:#b91c1c"' : ''}><small>Còn thiếu</small><b>${done != null ? Math.max(0, cur.qty - done) : '…'}</b></div></div>` : ''}
-    ${kv([['Model', t.model], ['Mã ST', cur ? cur.maST : ''], ['Tên ST', cur ? cur.tenST : ''], ['Mã Job', t.job]])}
+    ${kv([['Model', t.model], ['Mã ST', cur ? cur.maST : ''], ['Tên ST', cur ? cur.tenST : ''], ['Mã phiếu', cur ? phieuOf(r.rows, cur.maST) : ''], ['Mã Job', t.job]])}
     ${r.cands.length > 1 || (res && res.full) ? '<div class="list"><b>Lệnh chia model này (đã bắn / SL chia):</b>' + r.cands.map(c => `<div>${esc(c.maST)} – ${esc(c.tenST)}: <b>${esc(qtyTxt(c))}</b></div>`).join('') + '</div>' : ''}
     ${res ? '' : '<div class="list">Đang ghi nhận lượt bắn…</div>'}
     ${res && cur ? stPanel(cur.maST, res.stLog) : ''}
@@ -580,14 +576,14 @@ function renderBill(bill, rows){
   const card = it => {
     const r = it.r, t = r.ton || {}, x = r.rows ? r.rows[0] : {};
     if (r.type === 'ok') return `<div class="card ok"><div class="big">✔ CÓ LỆNH – ST ${esc(x.maST)}</div>
-      ${kv([['Mã Job', r.job || x.job], ['Sản phẩm', x.tenSP || t.model], ['IMEI', r.imei || x.imei], ['Tên ST', x.tenST]])}</div>`;
+      ${kv([['Mã Job', r.job || x.job], ['Sản phẩm', x.tenSP || t.model], ['IMEI', r.imei || x.imei], ['Tên ST', x.tenST], ['Mã phiếu', x.maPhieu]])}</div>`;
     if (r.type === 'warn'){
       if (!it.res) return `<div class="card warn"><div class="big">SP KHÔNG IMEI CÓ LỆNH EVENT</div>${kv([['Mã Job', t.job], ['Model', t.model]])}<div class="list">Đang ghi nhận lượt bắn…</div></div>`;
       if (it.res.err) return `<div class="card bad"><div class="big">LỖI GHI NHẬN – BẮN LẠI BILL</div>${kv([['Mã Job', t.job], ['Model', t.model]])}</div>`;
       if (it.res.full) return `<div class="card bad"><div class="big">ĐÃ ĐỦ SỐ LƯỢNG CHIA</div>${kv([['Mã Job', t.job], ['Model', t.model]])}</div>`;
       const st = r.cands.find(c => c.maST === it.res.st.maST) || it.res.st, sc = it.res.scanned || {};
       return `<div class="card warn"><div class="big">SP KHÔNG IMEI – ST ${esc(st.maST)}</div>
-        ${kv([['Mã Job', t.job], ['Model', t.model], ['Tên ST', st.tenST], ['Đã bắn / SL chia', (sc[st.maST] || 0) + ' / ' + st.qty], ['Còn thiếu', String(Math.max(0, st.qty - (sc[st.maST] || 0)))]])}
+        ${kv([['Mã Job', t.job], ['Model', t.model], ['Tên ST', st.tenST], ['Mã phiếu', phieuOf(r.rows, st.maST)], ['Đã bắn / SL chia', (sc[st.maST] || 0) + ' / ' + st.qty], ['Còn thiếu', String(Math.max(0, st.qty - (sc[st.maST] || 0)))]])}
         ${it.res.dup ? '<div class="note">Job này đã bắn trước đó (không đếm thêm)</div>' : ''}</div>`;
     }
     return `<div class="card bad"><div class="big">✖ KHÔNG CÓ LỆNH CHIA EVENT</div>
