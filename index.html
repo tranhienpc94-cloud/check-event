@@ -155,6 +155,18 @@ body.camon #live{margin:0 0 10px}
 .chips .c-dht{background:#15803d;color:#fff}.chips .c-cht{background:#c2410c;color:#fff}
 body.check .hint{border-color:#99d5cf;color:#0f4f4a}
 body.check .chips span:not(.c-dht):not(.c-cht){background:#e0f2ef;color:#0f4f4a}
+/* ===== TÌM HÀNG ===== */
+body.tim header{background:linear-gradient(135deg,#6d28d9,#5b21b6)}
+body.tim .modes button.on{background:#6d28d9}
+body.tim .tools button:not(.ghost):not(.on){background:#6d28d9}
+body.tim .bar button{background:#6d28d9}
+body.tim .tools .ghost{color:#6d28d9;border-color:#6d28d9}
+body.tim .hint{border-color:#c4b5fd;color:#4c1d95}
+body.tim .chips span{background:#ede9fe;color:#4c1d95}
+.modes button{padding:0 4px;font-size:14px}
+.stp-t .sm{font-size:11px;font-weight:600;color:#64748b}.stp-t .gc{font-size:12px;font-weight:800;color:#7c3aed}
+.stp-t tr.cur td{background:#fef9c3}
+.gcn{background:#7c3aed !important}
 #clr{min-height:auto;padding:2px 8px;font-size:13px;background:none;color:var(--mute)}
 </style>
 </head>
@@ -170,6 +182,7 @@ body.check .chips span:not(.c-dht):not(.c-cht){background:#e0f2ef;color:#0f4f4a}
   <div class="modes">
     <button type="button" id="mEvent" class="on">🎯 CHECK EVENT</button>
     <button type="button" id="mCheck">📦 CHECK HÀNG TỒN</button>
+    <button type="button" id="mTim">🔍 TÌM HÀNG</button>
   </div>
   <form class="bar" id="f" autocomplete="off">
     <input id="code" inputmode="none" lang="en" placeholder="Bắn / nhập mã Job hoặc IMEI" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false">
@@ -495,13 +508,14 @@ function feedback(type){
 /* ---------- Lịch sử ---------- */
 /* Bắn Event: lưu 50 job gần nhất trên máy (và ghi mã job vào cột A sheet BẮN – file BẮN HÀNG EVENT). Check hàng: lịch sử RIÊNG, chỉ giữ 15 lượt gần nhất trên máy
    (bắn tiếp thì lượt cũ nhất tự mất), không ghi gì lên sheet. */
-let HIST = [], HISTC = [];
+let HIST = [], HISTC = [], HISTT = [];
 try{ HIST = JSON.parse(localStorage.getItem('banEventHist') || '[]').slice(0, 50); }catch(e){}
 try{ HISTC = JSON.parse(localStorage.getItem('banCheckHist') || '[]'); }catch(e){}
-const histList = () => MODE === 'check' ? HISTC : HIST;
+try{ HISTT = JSON.parse(localStorage.getItem('banTimHist') || '[]').slice(0, 30); }catch(e){}
+const histList = () => MODE === 'check' ? HISTC : MODE === 'tim' ? HISTT : HIST;
 function drawHist(){
   const lab = {ok:'Có lệnh', warn:'Không IMEI', bad:'KHÔNG LỆNH'};
-  $('histTitle').textContent = MODE === 'check' ? 'Lịch sử check hàng tồn (15 mã gần nhất)' : 'Lịch sử check event (50 job gần nhất)';
+  $('histTitle').textContent = MODE === 'check' ? 'Lịch sử check hàng tồn (15 mã gần nhất)' : MODE === 'tim' ? 'Lịch sử tìm hàng (30 mã gần nhất)' : 'Lịch sử check event (50 job gần nhất)';
   $('hist').innerHTML = histList().map((x, i) => `<button type="button" class="h ${esc(x.type)}" data-i="${i}"><span class="c">${esc(x.code)}</span><span>${esc(x.st || lab[x.type])}</span><span class="t">${esc(x.day ? x.day + ' ' : '')}${esc(x.time)}</span></button>`).join('') || '<div class="load">Chưa có</div>';
 }
 /* Bấm 1 dòng lịch sử → hiện lại đúng thông tin của lượt quét đó (không ghi nhận/đếm thêm) */
@@ -517,6 +531,7 @@ function addHist(r){
   const h = {code:r.code, job:r.job || '', type:r.type, st: r.st != null ? r.st : (r.type !== 'bad' ? r.rows[0].maST : ''), time: now.toTimeString().slice(0,8),
     day: p(now.getDate()) + '/' + p(now.getMonth() + 1), html: $('res').innerHTML};
   if (MODE === 'check'){ HISTC.unshift(h); HISTC = HISTC.slice(0, 15); }
+  else if (MODE === 'tim'){ HISTT.unshift(h); HISTT = HISTT.slice(0, 30); }
   else { HIST.unshift(h); HIST = HIST.slice(0, 50); }
   saveHist();
   return h;
@@ -542,7 +557,7 @@ function syncHist(ban){
   saveHist();
 }
 function saveHist(){
-  try{ localStorage.setItem('banEventHist', JSON.stringify(HIST)); localStorage.setItem('banCheckHist', JSON.stringify(HISTC)); }catch(e){}
+  try{ localStorage.setItem('banEventHist', JSON.stringify(HIST)); localStorage.setItem('banCheckHist', JSON.stringify(HISTC)); localStorage.setItem('banTimHist', JSON.stringify(HISTT)); }catch(e){}
   drawHist();
 }
 
@@ -550,12 +565,13 @@ function saveHist(){
 let lastCode = '', lastAt = 0;
 function handle(raw){
   if (!DB){ if (normCode(raw)) $('res').innerHTML = '<div class="err">Data chưa tải xong, chờ chút rồi bắn lại.</div>'; return; }
-  const c = resolveCode(raw);
+  const c = MODE === 'tim' ? resolveTim(raw) : resolveCode(raw);
   if (!c) return;
   const now = Date.now();
   if (c === lastCode && now - lastAt < 2500) return;   // chống trùng khi camera đọc liên tục
   lastCode = c; lastAt = now;
   if (MODE === 'check') renderCheck(checkLookup(c));
+  else if (MODE === 'tim') renderTim(c);
   else {
     const b = billRows(c);
     if (b && b.length > 1) renderBill(c, b);
@@ -643,6 +659,70 @@ function renderBill(bill, rows){
     .then(finish);
 }
 
+/* ---------- TÌM HÀNG: theo sheet "Tìm hàng" (Job mới | Model | IMEI | Job cũ | Ghi chú) ---------- */
+let TIM = null;   // {list:[{jobMoi, model, imei, jobCu, ghiChu, daBan}], idx:{mã → vị trí}}
+function setTim(list){
+  if (!Array.isArray(list)){ TIM = null; return; }
+  const idx = {};
+  list.forEach((o, i) => [o.jobMoi, o.jobCu, o.imei].forEach(k => { k = normCode(k); if (k && idx[k] == null) idx[k] = i; }));
+  TIM = {list: list, idx: idx};
+}
+function resolveTim(raw){
+  const whole = normCode(raw);
+  if (!whole || !TIM || TIM.idx[whole] != null) return whole;
+  const toks = [...new Set(String(raw).toUpperCase().split(/[^A-Z0-9]+/).filter(t => t.length >= 6))];
+  return toks.find(t => TIM.idx[t] != null) || whole;
+}
+/* Tổng / đã bắn / còn thiếu + chi tiết 2 danh sách (Mã job mới, IMEI, Model, Ghi chú) */
+function timPanel(cur){
+  if (!TIM) return '';
+  const L = TIM.list, ok = L.filter(o => o.daBan), miss = L.filter(o => !o.daBan);
+  const row = (o, i, t) => `<tr${cur && o.jobMoi === cur.jobMoi ? ' class="cur"' : ''}><td>${i + 1}</td><td>${esc(o.jobMoi || '–')}${o.jobCu ? `<div class="sm">cũ: ${esc(o.jobCu)}</div>` : ''}</td><td>${esc(o.imei || '–')}</td><td>${esc(o.model)}${o.ghiChu ? `<div class="gc">📝 ${esc(o.ghiChu)}</div>` : ''}</td>${t ? `<td>${esc(o.daBan)}</td>` : ''}</tr>`;
+  const tbl = (list, t) => `<div class="stp-w"><table class="stp-t"><tr><th>#</th><th>Mã job mới</th><th>IMEI</th><th>Model / Ghi chú</th>${t ? '<th>Giờ bắn</th>' : ''}</tr>${list.map((o, i) => row(o, i, t)).join('')}</table></div>`;
+  return `<div class="stp"><div class="stp-h">🔍 DANH SÁCH TÌM HÀNG</div>
+    <div class="qty"><div><small>Tổng</small><b>${L.length}</b></div><div><small>Đã bắn</small><b>${ok.length}</b></div>
+    <div${miss.length ? ' style="color:#b91c1c"' : ''}><small>Còn thiếu</small><b>${miss.length}</b></div></div>
+    ${miss.length ? '' : '<div class="stp-ok">✔ Đã tìm đủ toàn bộ danh sách</div>'}
+    ${miss.length ? `<details class="ph" open><summary>✖ Còn thiếu chưa bắn (${miss.length})</summary>${tbl(miss, false)}</details>` : ''}
+    ${ok.length ? `<details class="ph"><summary>✔ Đã bắn (${ok.length})</summary>${tbl(ok, true)}</details>` : ''}</div>`;
+}
+function timCard(o, by, dup, pending){
+  return `<div class="card ${dup ? 'warn' : 'ok'}"><div class="big">✔ CÓ TRONG DANH SÁCH</div>
+    ${dup ? `<div class="alarm">⚠ ĐÃ BẮN RỒI${o.daBan ? ' LÚC ' + esc(o.daBan) : ''} – không đếm thêm</div>` : ''}
+    ${o.ghiChu ? `<div class="alarm gcn">📝 GHI CHÚ: ${esc(o.ghiChu)}</div>` : ''}
+    ${kv([['Mã job mới', o.jobMoi], ['Model', o.model], ['IMEI', o.imei || '(không IMEI)'], ['Job cũ', o.jobCu], ['Ghi chú', o.ghiChu], ['Khớp theo', by]])}
+    ${pending ? '<div class="list">Đang ghi nhận lượt bắn…</div>' : ''}
+    ${timPanel(o)}</div>`;
+}
+function timSay(o, dup, code){
+  const t = !o ? 'Không có trong danh sách' : dup ? 'Có trong danh sách. Đã bắn rồi' : 'Có trong danh sách' + (o.ghiChu ? '. Ghi chú, ' + o.ghiChu : '');
+  say(t);
+  liveNote(o && !dup ? 'ok' : 'bad', (o ? (dup ? '⚠ ĐÃ BẮN RỒI' : '✔ CÓ TRONG DANH SÁCH') : '✖ KHÔNG CÓ TRONG DANH SÁCH') + (o && o.ghiChu ? ' · ' + o.ghiChu : ''), code);
+}
+function renderTim(c){
+  const head = `<div class="code">Mã quét: <b>${esc(c)}</b></div>`;
+  if (!TIM){ $('res').innerHTML = head + '<div class="err">Chưa có sheet "Tìm hàng" trong file BẮN HÀNG EVENT (hoặc data chưa tải).</div>'; return; }
+  const by = o => normCode(o.jobMoi) === c ? 'Job mới' : normCode(o.jobCu) === c ? 'Job cũ' : 'IMEI';
+  const none = () => `<div class="card bad"><div class="big">✖ KHÔNG CÓ TRONG DANH SÁCH TÌM HÀNG</div>${kv([['Mã quét', c]])}${timPanel(null)}</div>`;
+  const i = TIM.idx[c], o = i != null ? TIM.list[i] : null, dup0 = !!(o && o.daBan);
+  $('res').innerHTML = head + (o ? timCard(o, by(o), dup0, true) : none());
+  const h = addHist({code:c, type: o ? (dup0 ? 'warn' : 'ok') : 'bad', st: o ? (dup0 ? 'ĐÃ BẮN RỒI' : 'CÓ') : 'KHÔNG CÓ'});
+  feedback(o && !dup0 ? 'ok' : o ? 'warn' : 'bad');
+  timSay(o, dup0, c);
+  callServer('timHangScan', {code:c}).then(res => {
+    if (!res) return;
+    setTim(res.list);
+    const html = head + (res.found ? timCard(res.item, res.by, res.dup, false) : none());
+    h.html = html; h.type = res.found ? (res.dup ? 'warn' : 'ok') : 'bad'; h.st = res.found ? (res.dup ? 'ĐÃ BẮN RỒI' : 'CÓ') : 'KHÔNG CÓ'; saveHist();
+    if (normCode(lastCode) !== c) return;                     // đã bắn mã khác
+    $('res').innerHTML = html;
+    if (!!o !== res.found || dup0 !== !!res.dup){ feedback(res.found && !res.dup ? 'ok' : res.found ? 'warn' : 'bad'); timSay(res.item, res.dup, c); }
+  }).catch(err => {
+    $('res').insertAdjacentHTML('beforeend', '<div class="err">Không ghi nhận được lượt bắn (' + esc(err && err.message || err) + '). Bắn lại mã này.</div>');
+    feedback('bad');
+  });
+}
+
 /* Mã bill GNNB → các máy trong bill (tồn đã hoàn tất + chưa hoàn tất) */
 function billRows(c){
   const rows = [...(DB.billDht[c] || []), ...(DB.billCht[c] || [])];
@@ -653,6 +733,8 @@ function billRows(c){
 /* ---------- 2 mục: CHECK EVENT / CHECK HÀNG TỒN ---------- */
 const CHIPS_IN = '<div class="chips"><span>MÃ JOB</span><span>IMEI</span><span>MÃ BILL GNNB</span><span>MÃ QR</span></div>';
 function hintHtml(){
+  if (MODE === 'tim') return `<div class="hint"><div class="hint-t">🔍 TÌM HÀNG</div><div class="hint-s">BẮN / QUÉT</div><div class="chips"><span>JOB MỚI</span><span>JOB CŨ</span><span>IMEI</span></div>
+       <div class="hint-s">ĐỂ BIẾT CÓ TRONG DANH SÁCH TÌM HÀNG</div></div>` + (TIM ? '<div class="card ok" style="margin-top:10px">' + timPanel(null) + '</div>' : (DB ? '<div class="err">Chưa có sheet "Tìm hàng" trong file BẮN HÀNG EVENT.</div>' : ''));
   return MODE === 'check'
     ? `<div class="hint"><div class="hint-t">📦 CHECK HÀNG TỒN</div><div class="hint-s">BẮN / QUÉT</div>${CHIPS_IN}
        <div class="hint-s">ĐỂ XEM HÀNG ĐANG Ở</div><div class="chips"><span class="c-dht">TỒN ĐÃ HOÀN TẤT</span><span class="c-cht">TỒN CHƯA HOÀN TẤT</span></div></div>`
@@ -660,18 +742,19 @@ function hintHtml(){
        <div class="hint-s">ĐỂ XEM LỆNH CHIA VỀ SIÊU THỊ</div></div>`;
 }
 let MODE = 'event';
-try{ if (localStorage.getItem('banMode') === 'check') MODE = 'check'; }catch(e){}
+try{ const m = localStorage.getItem('banMode'); if (m === 'check' || m === 'tim') MODE = m; }catch(e){}
 function setMode(m, speak, keepRes){
-  MODE = m === 'check' ? 'check' : 'event';
+  MODE = m === 'check' || m === 'tim' ? m : 'event';
   try{ localStorage.setItem('banMode', MODE); }catch(e){}
-  $('mEvent').classList.toggle('on', MODE === 'event'); $('mCheck').classList.toggle('on', MODE === 'check');
+  $('mEvent').classList.toggle('on', MODE === 'event'); $('mCheck').classList.toggle('on', MODE === 'check'); $('mTim').classList.toggle('on', MODE === 'tim');
   document.body.classList.toggle('check', MODE === 'check');
-  document.querySelector('header h1').textContent = (MODE === 'check' ? 'CHECK HÀNG TỒN' : 'CHECK EVENT – TRA LỆNH CHIA') + (IS_SCAN_TAB ? ' · CAMERA' : '');
-  $('code').placeholder = 'Bắn / nhập mã Job, IMEI hoặc mã bill GNNB';
+  document.body.classList.toggle('tim', MODE === 'tim');
+  document.querySelector('header h1').textContent = (MODE === 'check' ? 'CHECK HÀNG TỒN' : MODE === 'tim' ? 'TÌM HÀNG' : 'CHECK EVENT – TRA LỆNH CHIA') + (IS_SCAN_TAB ? ' · CAMERA' : '');
+  $('code').placeholder = MODE === 'tim' ? 'Bắn / nhập Job mới, Job cũ hoặc IMEI' : 'Bắn / nhập mã Job, IMEI hoặc mã bill GNNB';
   if (!keepRes) $('res').innerHTML = hintHtml();
   $('live').className = ''; lastCode = '';
   drawHist();                                                   // mỗi mục có lịch sử riêng
-  if (speak) say(MODE === 'check' ? 'Check hàng tồn' : 'Check event');   // bấm nút = mở khoá giọng nói
+  if (speak) say(MODE === 'check' ? 'Check hàng tồn' : MODE === 'tim' ? 'Tìm hàng' : 'Check event');   // bấm nút = mở khoá giọng nói
   $('code').focus();
 }
 window.__setMode = setMode;
@@ -816,6 +899,7 @@ $('btnCam').addEventListener('click', () => camButton('one'));
 $('btnCont').addEventListener('click', () => camButton('cont'));
 $('mEvent').addEventListener('click', () => { if (MODE !== 'event'){ if (camOn) stopCam(); setMode('event', true); } });
 $('mCheck').addEventListener('click', () => { if (MODE !== 'check'){ if (camOn) stopCam(); setMode('check', true); } });
+$('mTim').addEventListener('click', () => { if (MODE !== 'tim'){ if (camOn) stopCam(); setMode('tim', true); } });
 
 /* Dự phòng: chụp ảnh mã vạch / QR rồi đọc */
 /* Ảnh điện thoại rất lớn (12–50MP) → bộ đọc mã hay bỏ cuộc. Thu nhỏ ảnh về nhiều cỡ, thử cả xoay 90°. */
@@ -986,6 +1070,8 @@ $('photo').addEventListener('change', async e => {
 function setInfo(t){ $('info').textContent = t; }
 function loaded(data){
   DB = build(data); busy = false; $('btnReload').disabled = false;
+  setTim(data.tim);
+  if (MODE === 'tim' && (!$('res').firstElementChild || $('res').querySelector('.hint') || $('res').querySelector('.empty'))) $('res').innerHTML = hintHtml();
   setInfo(`Data: ${data.chia.length} dòng chia ST · ${data.ton.length} tồn đã hoàn tất · ` +
     (data.chtMissing ? '⚠ chưa có sheet DATA MÁY TỒN CHT' : `${(data.cht || []).length} tồn chưa hoàn tất`) + ` · cập nhật ${data.updated}`);
   syncHist(data.ban);
