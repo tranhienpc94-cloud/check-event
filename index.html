@@ -186,6 +186,13 @@ body.kbon main{padding-bottom:330px}
 .kr button{flex:1;min-height:46px;padding:0;font-size:20px;font-weight:700;background:#fff;color:#141917;border-radius:7px;box-shadow:0 1px 0 rgba(0,0,0,.35);touch-action:manipulation}
 .kr button:active{background:#9fb4cc}
 .kr .fn{background:#aab4c0;font-size:15px;flex:1.5}.kr .go{background:var(--pri);color:#fff;font-size:17px;flex:2}
+.shot-i{position:relative;margin-bottom:10px}.shot-i img{cursor:pointer}
+.shot-i .shot-w{position:absolute;min-height:0;padding:0;border-radius:4px;background:rgba(255,214,0,.28);border:2px solid #f59e0b;box-sizing:content-box;margin:-4px}
+.shot-d{display:none;position:absolute;width:44px;height:44px;margin:-22px;border-radius:50%;border:4px solid #c8102e;border-top-color:transparent;pointer-events:none;animation:sq 1s linear infinite}
+@keyframes sq{to{transform:rotate(360deg)}}
+.shot-k{background:var(--okbg);border:2px solid var(--ok);border-radius:10px;padding:10px;margin-bottom:10px}
+.shot-k small{display:block;font-weight:700;color:var(--ok)}.shot-k b{display:block;font-size:20px;word-break:break-all;margin:2px 0 8px;-webkit-user-select:text;user-select:text}
+.shot-k button{width:100%;background:var(--ok)}.shot-p .shot-r{margin-bottom:6px}
 </style>
 </head>
 <body>
@@ -855,6 +862,7 @@ function pickCode(text){
 async function pasteCode(go){
   let t = '';
   try{ t = await navigator.clipboard.readText(); }catch(e){}
+  if (!normCode(t)) t = lastCopied;
   const c = pickCode(t), el = $('code');
   if (!c){                                        // điện thoại không cho app tự đọc bộ nhớ copy → dán bằng tay
     el.placeholder = 'Nhấn giữ vào đây → chọn Dán'; toTop(); el.focus(); return;
@@ -1091,9 +1099,10 @@ function matchTokens(tokens){
   });
   return {exact, near: [...near.entries()].sort((a, b) => a[1] - b[1]).map(x => x[0]).slice(0, 6)};
 }
-/* ---------- Chụp tem: hiện ẢNH để nhấn giữ vào chữ → Copy → Dán. App đọc sẵn mã bên dưới để copy / tra nhanh (không tự tra) ---------- */
-let shotUrl = '';
+/* ---------- Chụp tem: CHẠM vào mã trên ảnh → app đọc đúng chỗ chạm, đưa mã vào ô nhập (không cần nhấn giữ / copy của điện thoại) ---------- */
+let shotUrl = '', shotImg = null, shotTap = 0, lastCopied = '';
 async function copyText(t){
+  lastCopied = t;                                 // nhớ trong app: điện thoại chặn bộ nhớ copy thì nút Dán vẫn dùng được
   try{ await navigator.clipboard.writeText(t); return true; }catch(e){}
   const a = document.createElement('textarea'); a.value = t; a.setAttribute('inputmode', 'none');
   a.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(a); a.select();
@@ -1104,46 +1113,116 @@ function shotRows(box, msg, list, near){
   box.innerHTML = `<div class="shot-m">${esc(msg)}</div>` + list.map(c => `<div class="shot-r"><b>${esc(c)}${near && near.includes(c) ? '<small>gần đúng – so lại với tem</small>' : ''}</b>
     <button type="button" class="ghost" data-cp="${esc(c)}">Copy</button><button type="button" data-tra="${esc(c)}">Tra</button></div>`).join('');
 }
+const fixCode = t => { const j = /[JI1]D([A-Z])([0-9OQDILSBZG]{15})/.exec(t), v = [...variants(t), ...(j ? variants('JD' + j[1] + j[2]) : [])]; return v.find(known) || v.find(x => JOBLIKE.test(x)) || t; };
+function shotMsg(html){ const p = $('res').querySelector('.shot-p'); if (p) p.innerHTML = html; }
+function shotPick(t){                             // mã đã chọn → vào ô nhập + nhớ để dán
+  const c = fixCode(t), near = DB && !known(c) ? matchTokens([c]).near.filter(x => x !== c).slice(0, 3) : [];
+  kbuf = ''; $('code').value = c; copyText(c);
+  shotMsg(`<div class="shot-k"><small>Đã đưa vào ô nhập${known(c) ? ' · có trong data' : ''}</small><b>${esc(c)}</b><button type="button" data-tra="${esc(c)}">TRA mã này</button></div>` +
+    near.map(n => `<div class="shot-r"><b>${esc(n)}<small>gần giống, có trong data</small></b><button type="button" data-tra="${esc(n)}">Tra</button></div>`).join(''));
+  toTop();
+}
+/* Làm sạch: khử nhiễu + chia cho độ sáng nền quanh từng điểm → tem tối, bóng đổ, sáng lệch vẫn đọc được */
+function cleanCanvas(cv, win){
+  const W = cv.width, H = cv.height, g = cv.getContext('2d'), d = g.getImageData(0, 0, W, H), p = d.data, S = W + 1, I = new Float64Array(S * (H + 1));
+  for (let y = 0; y < H; y++){ let s = 0; for (let x = 0; x < W; x++){ const i = (y * W + x) * 4; s += p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11; I[(y + 1) * S + x + 1] = I[y * S + x + 1] + s; } }
+  const box = (x, y, r) => { const a = Math.max(0, x - r), b = Math.min(W, x + r + 1), c = Math.max(0, y - r), e = Math.min(H, y + r + 1); return (I[e * S + b] - I[c * S + b] - I[e * S + a] + I[c * S + a]) / ((b - a) * (e - c)); };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){
+    const o = Math.max(0, Math.min(255, (box(x, y, 1) / Math.max(8, box(x, y, win)) - .55) / .35 * 255)), i = (y * W + x) * 4;
+    p[i] = p[i + 1] = p[i + 2] = o; p[i + 3] = 255;
+  }
+  g.putImageData(d, 0, 0); return cv;
+}
+/* Đọc dòng chữ ở chỗ chạm: nhiều lượt với độ nghiêng khác nhau; mã có trong data → nhận ngay, mã lạ → phải đọc giống nhau 2 lượt */
+async function readAt(img, x, y){
+  const w = await getOcr(); await w.setParameters({tessedit_pageseg_mode:'6'});
+  const votes = {}, W = img.naturalWidth, H = img.naturalHeight, cw = W * .8, ch = Math.max(W, H) * .08, k = Math.min(3, 1600 / cw);
+  const cx = Math.max(cw / 2, Math.min(W - cw / 2, x)), px = (x - cx) * k;
+  for (const deg of [0, -3, 3, -6, 6]){
+    const cv = document.createElement('canvas'), g = cv.getContext('2d'); cv.width = Math.round(cw * k); cv.height = Math.round(ch * k);
+    g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+    g.translate(cv.width / 2 + px, cv.height / 2); g.rotate(deg * Math.PI / 180); g.scale(k, k); g.drawImage(img, -x, -y);   // xoay quanh đúng chỗ chạm
+    const {data} = await w.recognize(cleanCanvas(cv, 40)), mid = cv.height / 2, seen = new Set();
+    (data.lines || []).forEach(l => {
+      const b = l.bbox, h = b.y1 - b.y0, dy = Math.max(0, b.y0 - mid, mid - b.y1), parts = l.text.toUpperCase().split(/[^A-Z0-9-]+/);
+      const toks = parts.filter(t => t.length >= 8 && /\d{4}/.test(t));
+      (toks.length ? toks : ocrTokens(l.text).filter(t => t.length >= 8 && /\d{4}/.test(t))).forEach(t => {
+        let c = fixCode(t); if (!known(c) && !JOBLIKE.test(c)) c = (/\d{14,}/.exec(c) || [c])[0]; if (seen.has(c)) return; seen.add(c);
+        const v = votes[c] = votes[c] || {n:0, dy:1e9, c}; v.n++; v.dy = Math.min(v.dy, dy / Math.max(1, h)); v.ok = known(c); v.job = JOBLIKE.test(c);
+      });
+    });
+    const hit = Object.values(votes).filter(v => v.dy < .6 && (v.ok || (v.job && v.n >= 2))).sort((a, b) => a.dy - b.dy || b.n - a.n)[0];
+    if (hit) return hit.c;
+  }
+  const near = v => v.dy < .6, best = Object.values(votes).sort((a, b) => (near(b) - near(a)) || (!!b.ok - !!a.ok) || (!!b.job - !!a.job) || b.c.length - a.c.length || b.n - a.n)[0];   // mã lạ (IMEI ngoài data): lấy bản đọc đủ nhất
+  return best ? best.c : '';
+}
 $('res').addEventListener('click', async e => {
+  if (e.target.matches('.shot img')){
+    const img = e.target, r = img.getBoundingClientRect(), my = ++shotTap;
+    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    const dot = img.parentNode.querySelector('.shot-d'); dot.style.cssText = `display:block;left:${x * 100}%;top:${y * 100}%`;
+    let t = '', err = false;
+    try{ const im = shotImg || img; t = await readAt(im, x * im.naturalWidth, y * im.naturalHeight); }catch(ex){ err = true; }
+    if (my !== shotTap || !img.isConnected) return;
+    dot.style.display = 'none';
+    if (t) shotPick(t);
+    else { shotMsg(`<div class="err">${err ? 'Không tải được bộ đọc chữ, kiểm tra mạng.' : 'Chưa đọc được mã ở chỗ vừa chạm. Chạm đúng giữa dòng mã, hoặc chụp lại gần và rõ hơn.'}</div>`); toTop(); }
+    return;
+  }
   const b = e.target.closest('.shot button'); if (!b) return;
-  if (b.dataset.tra){ lastCode = ''; toTop(); handle(b.dataset.tra); $('code').focus(); }
-  else if (b.dataset.cp){ const ok = await copyText(b.dataset.cp); b.textContent = ok ? '✔ Đã copy' : 'Không copy được'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }
+  if (b.dataset.pick){ shotTap++; shotPick(b.dataset.pick); }
+  else if (b.dataset.tra){ kbuf = ''; $('code').value = ''; lastCode = ''; toTop(); handle(b.dataset.tra); $('code').focus(); }
+  else if (b.dataset.cp){ await copyText(b.dataset.cp); b.textContent = '✔ Đã copy'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }
   else if (b.dataset.paste) pasteCode(true);
 });
 $('photo').addEventListener('change', async e => {
   const file = e.target.files && e.target.files[0]; if (!file) return;
   if (shotUrl) URL.revokeObjectURL(shotUrl);
-  shotUrl = URL.createObjectURL(file);
+  shotUrl = URL.createObjectURL(file); shotImg = null; const my = ++shotTap;
   setKb(false); $('live').className = '';
-  $('res').innerHTML = `<div class="shot"><div class="shot-t">Nhấn giữ vào mã trên ảnh → Copy → bấm “Dán &amp; tra”</div>
+  $('res').innerHTML = `<div class="shot"><div class="shot-t">👆 Chạm vào mã trên ảnh để lấy mã</div><div class="shot-p"></div>
+    <div class="shot-i"><img alt="Ảnh tem" src="${shotUrl}"><i class="shot-d"></i></div>
     <div class="shot-b"><button type="button" data-paste="1">📋 Dán &amp; tra</button><label for="photo" class="btn ghost">🖼 Chụp lại</label></div>
-    <div class="shot-o"><div class="shot-m">Đang đọc mã trên tem…</div></div>
-    <img alt="Ảnh tem" src="${shotUrl}"></div>`;
-  const box = $('res').querySelector('.shot-o'), alive = () => box.isConnected;    // đã bắn mã khác / chụp ảnh khác → thôi
+    <div class="shot-o"><div class="shot-m">Đang đọc mã trên tem…</div></div></div>`;
+  toTop();
+  const box = $('res').querySelector('.shot-o'), wrap = $('res').querySelector('.shot-i'), alive = () => box.isConnected;    // đã bắn mã khác / chụp ảnh khác → thôi
   // 1) mã vạch / QR
   const bars = [...new Set((await decodeFile(file)).map(pickCode).filter(Boolean))];
+  let img = null; try{ img = await loadImg(file); }catch(err){}
   e.target.value = '';
   if (!alive()) return;
-  if (bars.some(c => known(c) || JOBLIKE.test(c))){ shotRows(box, 'Mã đọc được trên tem:', bars); return; }
+  shotImg = img;
+  if (bars.some(c => known(c) || JOBLIKE.test(c))){ shotRows(box, 'App tự đọc được:', bars); getOcr().catch(() => {}); return; }
   // 2) chữ in trên tem
   let tokens = [], m = {exact:[], near:[]}, note = '';
   const good = () => tokens.flatMap(variants).filter(t => JOBLIKE.test(t));
   try{
-    shotRows(box, 'Đang đọc chữ trên tem… (lần đầu chờ 10–20 giây, anh cứ nhấn giữ ảnh để copy)', bars);
-    const w = await getOcr(), img = await loadImg(file);
+    shotRows(box, 'App đang tự đọc chữ trên tem…', bars);
+    const w = await getOcr(); await w.setParameters({tessedit_pageseg_mode:'11'});
     const tries = [[0, 0], [0, -3], [0, 3], [0, -6], [0, 6], [1, 0]];   // [xoay 90°, chỉnh nghiêng độ]
     for (const [rot, deg] of tries){
       if (!alive()) return;
-      const {data} = await w.recognize(prepCanvas(img, 1800, rot, deg));
+      if (my !== shotTap) break;                  // anh đã chạm chọn mã → nhường bộ đọc
+      const cv = cleanCanvas(prepCanvas(img, 1800, rot, deg), 30), {data} = await w.recognize(cv);
+      if (!alive()) return;
+      if (!rot && !deg) (data.words || []).forEach(o => {      // khung bấm được trên từng mã đọc ra
+        const t = ocrTokens(o.text).sort((a, b) => b.length - a.length)[0]; if (!t || !(known(fixCode(t)) || JOBLIKE.test(fixCode(t)))) return;
+        const b = o.bbox, p = document.createElement('button'); p.type = 'button'; p.className = 'shot-w'; p.dataset.pick = t; p.setAttribute('aria-label', t);
+        p.style.cssText = `left:${b.x0 / cv.width * 100}%;top:${b.y0 / cv.height * 100}%;width:${(b.x1 - b.x0) / cv.width * 100}%;height:${(b.y1 - b.y0) / cv.height * 100}%`;
+        wrap.appendChild(p);
+      });
       tokens = [...new Set(tokens.concat(ocrTokens(data.text)))];
       if (DB) m = matchTokens(tokens);
       if (m.exact.length || good().length) break;
     }
   }catch(err){ note = 'Không tải được bộ đọc chữ, kiểm tra mạng. '; }
   if (!alive()) return;
-  const raw = tokens.filter(t => t.length >= 8 && /\d/.test(t)).slice(0, 6);
-  const list = [...new Set([...m.exact, ...good(), ...m.near, ...bars, ...raw])].slice(0, 8);
-  shotRows(box, note + (list.length ? 'Mã đọc được trên tem:' : 'App không tự đọc được mã. Nhấn giữ ảnh để copy, hoặc bấm ⌨ Bàn phím để nhập.'), list, m.near);
+  const sure = [...new Set([...m.exact, ...good(), ...m.near, ...bars])];
+  let raw = [...new Set(tokens.filter(t => t.length >= 8 && /\d{4}/.test(t)).map(t => (/\d{14,}/.exec(t) || [t])[0]))];
+  raw = raw.filter(t => !sure.some(c => c.includes(t) || t.includes(c)) && !raw.some(o => o !== t && o.includes(t)));   // bỏ mã đọc thiếu / đọc dính
+  const list = [...sure, ...raw].slice(0, 6);
+  shotRows(box, note + (list.length ? 'App tự đọc được:' : 'App chưa tự đọc được mã. Chạm vào mã trên ảnh, hoặc bấm ⌨ Bàn phím để nhập.'), list, m.near);
 });
 
 /* ---------- Tải data ---------- */
