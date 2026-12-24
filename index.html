@@ -168,6 +168,24 @@ body.tim .chips span{background:#ede9fe;color:#4c1d95}
 .stp-t tr.cur td{background:#fef9c3}
 .gcn{background:#7c3aed !important}
 #clr{min-height:auto;padding:2px 8px;font-size:13px;background:none;color:var(--mute)}
+/* ===== CHỤP TEM: ảnh để nhấn giữ copy + mã đọc được ===== */
+.shot{background:var(--card);border:3px solid var(--pri);border-radius:14px;padding:12px}
+.shot-t{font-weight:800;font-size:16px;margin-bottom:8px}
+.shot-b{display:flex;gap:8px;margin-bottom:10px}.shot-b>*{flex:1}
+.shot img{display:block;width:100%;height:auto;border-radius:8px;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
+.shot-m{font-size:14px;font-weight:700;color:var(--mute);margin:4px 0 8px}
+.shot-r{display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.shot-r b{flex:1;font-size:16px;word-break:break-all;-webkit-user-select:text;user-select:text}
+.shot-r b small{display:block;font-size:12px;color:var(--warn)}
+.shot-r button{min-height:42px;padding:0 12px;flex:none}
+/* ===== BÀN PHÍM TRONG APP (dùng được cả khi đang nối máy bắn Bluetooth) ===== */
+#kb{display:none;position:fixed;left:0;right:0;bottom:0;z-index:50;background:#cfd6de;padding:6px 4px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -4px 14px rgba(0,0,0,.25);-webkit-user-select:none;user-select:none;touch-action:manipulation}
+body.kbon #kb{display:block}body.camon #kb{display:none}
+body.kbon main{padding-bottom:330px}
+.kr{display:flex;gap:4px;justify-content:center;max-width:720px;margin:0 auto 5px}
+.kr button{flex:1;min-height:46px;padding:0;font-size:20px;font-weight:700;background:#fff;color:#141917;border-radius:7px;box-shadow:0 1px 0 rgba(0,0,0,.35);touch-action:manipulation}
+.kr button:active{background:#9fb4cc}
+.kr .fn{background:#aab4c0;font-size:15px;flex:1.5}.kr .go{background:var(--pri);color:#fff;font-size:17px;flex:2}
 </style>
 </head>
 <body>
@@ -200,6 +218,14 @@ body.tim .chips span{background:#ede9fe;color:#4c1d95}
   <h2><span id="histTitle">Lịch sử quét</span></h2>
   <div id="hist"></div>
 </main>
+
+<div id="kb">
+  <div class="kr"><button type="button">1</button><button type="button">2</button><button type="button">3</button><button type="button">4</button><button type="button">5</button><button type="button">6</button><button type="button">7</button><button type="button">8</button><button type="button">9</button><button type="button">0</button></div>
+  <div class="kr"><button type="button">Q</button><button type="button">W</button><button type="button">E</button><button type="button">R</button><button type="button">T</button><button type="button">Y</button><button type="button">U</button><button type="button">I</button><button type="button">O</button><button type="button">P</button></div>
+  <div class="kr"><button type="button">A</button><button type="button">S</button><button type="button">D</button><button type="button">F</button><button type="button">G</button><button type="button">H</button><button type="button">J</button><button type="button">K</button><button type="button">L</button><button type="button">-</button></div>
+  <div class="kr"><button type="button">Z</button><button type="button">X</button><button type="button">C</button><button type="button">V</button><button type="button">B</button><button type="button">N</button><button type="button">M</button><button type="button" class="fn" data-k="del">⌫</button></div>
+  <div class="kr"><button type="button" class="fn" data-k="hide">▼ Ẩn</button><button type="button" class="fn" data-k="clear">Xoá hết</button><button type="button" class="fn" data-k="paste">📋 Dán</button><button type="button" class="go" data-k="go">TRA</button></div>
+</div>
 
 <script id="lib" src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script id="app">
@@ -774,7 +800,7 @@ const asciiOnly = s => deaccent(s).replace(/[^\x21-\x7E]/g, '');   // dự phòn
 function submitCode(){
   const typed = asciiOnly($('code').value);
   const v = kbuf.length >= typed.length ? kbuf : typed;
-  kbuf = ''; $('code').value = ''; $('code').focus();
+  kbuf = ''; $('code').value = ''; $('code').focus(); setKb(false);
   handle(v);
 }
 $('code').addEventListener('keydown', e => {
@@ -789,16 +815,60 @@ $('code').addEventListener('keydown', e => {
 });
 $('f').addEventListener('submit', e => { e.preventDefault(); submitCode(); });
 
-/* Bàn phím ảo: mặc định tắt (để máy bắn HID không bật bàn phím), bấm để bật */
-$('btnKb').addEventListener('click', () => {
-  const on = $('code').getAttribute('inputmode') === 'none';
-  $('code').setAttribute('inputmode', on ? 'text' : 'none');
+/* Bàn phím TRONG APP: điện thoại đang nối máy bắn Bluetooth thì tự ẩn bàn phím của máy và web không bật lại được,
+   nên app tự vẽ bàn phím riêng – có nối Bluetooth hay không đều nhập được. Ô nhập luôn để inputmode="none". */
+function setKb(on){
+  document.body.classList.toggle('kbon', on);
   $('btnKb').textContent = on ? '⌨ Tắt bàn phím' : '⌨ Bàn phím';
-  $('code').blur(); setTimeout(() => $('code').focus(), 50);
+}
+function putText(t){                              // chèn chữ vào đúng chỗ con trỏ trong ô nhập
+  const el = $('code'); kbuf = '';
+  el.setRangeText(t, el.selectionStart, el.selectionEnd, 'end');
+  el.focus();
+}
+$('btnKb').addEventListener('click', () => { const on = !document.body.classList.contains('kbon'); setKb(on); if (on) toTop(); $('code').focus(); });
+$('kb').addEventListener('mousedown', e => e.preventDefault());     // bấm phím không làm mất con trỏ ở ô nhập
+$('kb').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const el = $('code'), k = b.dataset.k;
+  if (!k) putText(b.textContent);
+  else if (k === 'del'){
+    kbuf = '';
+    const a = el.selectionStart, z = el.selectionEnd;
+    if (a !== z) el.setRangeText('', a, z, 'end'); else if (a > 0) el.setRangeText('', a - 1, a, 'end');
+    el.focus();
+  }
+  else if (k === 'clear'){ kbuf = ''; el.value = ''; el.focus(); }
+  else if (k === 'hide') setKb(false);
+  else if (k === 'paste') pasteCode(false);
+  else if (k === 'go') submitCode();
 });
 
-/* Giữ con trỏ ở ô nhập để máy bắn luôn gõ vào đúng chỗ */
-document.addEventListener('click', e => { if (!e.target.closest('button,input,label')) $('code').focus(); });
+/* Dán: lấy đúng MÃ trong đoạn chữ vừa copy (vd "Mã job: JDG0123… Model…" → JDG0123…) */
+const JOBLIKE = /^JD[A-Z]\d{15}$/;
+function pickCode(text){
+  const whole = normCode(text);
+  if (!whole || JOBLIKE.test(whole) || known(whole)) return whole;
+  const toks = deaccent(text).toUpperCase().split(/[\s:;,|]+/).filter(t => t.length >= 6 && /\d/.test(t));
+  return toks.find(known) || toks.find(t => JOBLIKE.test(t)) || toks.sort((a, b) => b.length - a.length)[0] || asciiOnly(whole);
+}
+async function pasteCode(go){
+  let t = '';
+  try{ t = await navigator.clipboard.readText(); }catch(e){}
+  const c = pickCode(t), el = $('code');
+  if (!c){                                        // điện thoại không cho app tự đọc bộ nhớ copy → dán bằng tay
+    el.placeholder = 'Nhấn giữ vào đây → chọn Dán'; toTop(); el.focus(); return;
+  }
+  kbuf = ''; el.value = c; el.focus();
+  if (go){ lastCode = ''; submitCode(); }
+}
+$('code').addEventListener('paste', e => {
+  const t = e.clipboardData && e.clipboardData.getData('text'); if (!t) return;
+  e.preventDefault(); putText(pickCode(t));
+});
+
+/* Giữ con trỏ ở ô nhập để máy bắn luôn gõ vào đúng chỗ (trừ khung ảnh tem: để nhấn giữ chọn chữ) */
+document.addEventListener('click', e => { if (!e.target.closest('button,input,label,.shot,#kb')) $('code').focus(); });
 
 /* ---------- Camera quét trực tiếp ----------
    Trang Apps Script nằm trong khung KHÔNG có quyền camera, nên khi bấm "Quét camera"
@@ -942,7 +1012,7 @@ async function decodeFile(file){
   }
   return found;
 }
-const known = c => DB && (isJob(c) || isImei(c) || isBill(c));
+const known = c => DB && (isJob(c) || isImei(c) || isBill(c) || (TIM && TIM.idx[c] != null));
 
 /* ---------- Đọc CHỮ trên tem (OCR) – lấy mã Job / IMEI in trên tem, không cần mã vạch ---------- */
 let ocrWorker = null, ocrLoading = null;
@@ -1021,49 +1091,59 @@ function matchTokens(tokens){
   });
   return {exact, near: [...near.entries()].sort((a, b) => a[1] - b[1]).map(x => x[0]).slice(0, 6)};
 }
-function bestPick(list){ return list.find(c => DB.tonByJob[c]) || list.find(c => DB.chiaByImei[c]) || list[0]; }
-
-function showChoices(title, list, note){
-  $('res').innerHTML = `<div class="card"><div class="big" style="font-size:20px">${esc(title)}</div>
-    <div class="picks">${list.map(c => `<button type="button" class="pk" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
-    <div class="code">${esc(note || '')}</div></div>`;
-  $('res').querySelectorAll('.pk').forEach(b => b.addEventListener('click', () => { lastCode = ''; handle(b.dataset.c); }));
+/* ---------- Chụp tem: hiện ẢNH để nhấn giữ vào chữ → Copy → Dán. App đọc sẵn mã bên dưới để copy / tra nhanh (không tự tra) ---------- */
+let shotUrl = '';
+async function copyText(t){
+  try{ await navigator.clipboard.writeText(t); return true; }catch(e){}
+  const a = document.createElement('textarea'); a.value = t; a.setAttribute('inputmode', 'none');
+  a.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(a); a.select();
+  let ok = false; try{ ok = document.execCommand('copy'); }catch(e){}
+  a.remove(); return ok;
 }
-
+function shotRows(box, msg, list, near){
+  box.innerHTML = `<div class="shot-m">${esc(msg)}</div>` + list.map(c => `<div class="shot-r"><b>${esc(c)}${near && near.includes(c) ? '<small>gần đúng – so lại với tem</small>' : ''}</b>
+    <button type="button" class="ghost" data-cp="${esc(c)}">Copy</button><button type="button" data-tra="${esc(c)}">Tra</button></div>`).join('');
+}
+$('res').addEventListener('click', async e => {
+  const b = e.target.closest('.shot button'); if (!b) return;
+  if (b.dataset.tra){ lastCode = ''; toTop(); handle(b.dataset.tra); $('code').focus(); }
+  else if (b.dataset.cp){ const ok = await copyText(b.dataset.cp); b.textContent = ok ? '✔ Đã copy' : 'Không copy được'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }
+  else if (b.dataset.paste) pasteCode(true);
+});
 $('photo').addEventListener('change', async e => {
   const file = e.target.files && e.target.files[0]; if (!file) return;
-  if (!DB){ $('res').innerHTML = '<div class="err">Data chưa tải xong, chờ chút rồi chụp lại.</div>'; e.target.value = ''; return; }
-  $('res').innerHTML = '<div class="busy">Đang đọc mã trên tem…</div>';
-  // 1) thử mã vạch/QR trước (nhanh) – chỉ nhận nếu mã có trong data
-  const bc = (await decodeFile(file)).map(normCode).filter(known);
-  if (bc.length){ e.target.value = ''; lastCode = ''; handle(bestPick(bc)); return; }
-  // 2) đọc CHỮ in trên tem
-  let tokens = [];
+  if (shotUrl) URL.revokeObjectURL(shotUrl);
+  shotUrl = URL.createObjectURL(file);
+  setKb(false); $('live').className = '';
+  $('res').innerHTML = `<div class="shot"><div class="shot-t">Nhấn giữ vào mã trên ảnh → Copy → bấm “Dán &amp; tra”</div>
+    <div class="shot-b"><button type="button" data-paste="1">📋 Dán &amp; tra</button><label for="photo" class="btn ghost">🖼 Chụp lại</label></div>
+    <div class="shot-o"><div class="shot-m">Đang đọc mã trên tem…</div></div>
+    <img alt="Ảnh tem" src="${shotUrl}"></div>`;
+  const box = $('res').querySelector('.shot-o'), alive = () => box.isConnected;    // đã bắn mã khác / chụp ảnh khác → thôi
+  // 1) mã vạch / QR
+  const bars = [...new Set((await decodeFile(file)).map(pickCode).filter(Boolean))];
+  e.target.value = '';
+  if (!alive()) return;
+  if (bars.some(c => known(c) || JOBLIKE.test(c))){ shotRows(box, 'Mã đọc được trên tem:', bars); return; }
+  // 2) chữ in trên tem
+  let tokens = [], m = {exact:[], near:[]}, note = '';
+  const good = () => tokens.flatMap(variants).filter(t => JOBLIKE.test(t));
   try{
-    $('res').innerHTML = '<div class="busy">Đang đọc chữ trên tem… (lần đầu cần tải bộ đọc chữ, chờ 10–20 giây)</div>';
-    const w = await getOcr();
-    const img = await loadImg(file);
+    shotRows(box, 'Đang đọc chữ trên tem… (lần đầu chờ 10–20 giây, anh cứ nhấn giữ ảnh để copy)', bars);
+    const w = await getOcr(), img = await loadImg(file);
     const tries = [[0, 0], [0, -3], [0, 3], [0, -6], [0, 6], [1, 0]];   // [xoay 90°, chỉnh nghiêng độ]
-    for (let i = 0; i < tries.length; i++){
-      const [rot, deg] = tries[i];
-      $('res').innerHTML = `<div class="busy">Đang đọc chữ trên tem… (lượt ${i + 1}/${tries.length})</div>`;
+    for (const [rot, deg] of tries){
+      if (!alive()) return;
       const {data} = await w.recognize(prepCanvas(img, 1800, rot, deg));
       tokens = [...new Set(tokens.concat(ocrTokens(data.text)))];
-      const m = matchTokens(tokens);
-      if (m.exact.length){ e.target.value = ''; lastCode = ''; handle(bestPick(m.exact)); return; }
+      if (DB) m = matchTokens(tokens);
+      if (m.exact.length || good().length) break;
     }
-    const m = matchTokens(tokens);
-    if (m.near.length){ e.target.value = ''; showChoices('Đọc gần đúng – bấm chọn đúng mã trên tem:', m.near, 'Chữ đọc được: ' + tokens.filter(t => /\d/.test(t)).slice(0, 8).join(' · ')); feedback('warn'); return; }
-  }catch(err){
-    e.target.value = '';
-    $('res').innerHTML = '<div class="err">Không tải được bộ đọc chữ (' + esc(err && err.message || err) + '). Kiểm tra mạng rồi thử lại.</div>';
-    feedback('bad'); return;
-  }
-  e.target.value = '';
-  const cands = tokens.filter(t => t.length >= 8 && /\d/.test(t)).slice(0, 6);
-  if (cands.length) showChoices('Không thấy mã này trong data. Mã đọc được trên tem:', cands, 'Bấm vào mã để tra, hoặc gõ tay vào ô nhập.');
-  else $('res').innerHTML = '<div class="err">Không đọc được mã trên tem. Chụp lại: gần, rõ, đủ sáng, dòng mã Job/IMEI nằm ngang.</div>';
-  feedback('bad');
+  }catch(err){ note = 'Không tải được bộ đọc chữ, kiểm tra mạng. '; }
+  if (!alive()) return;
+  const raw = tokens.filter(t => t.length >= 8 && /\d/.test(t)).slice(0, 6);
+  const list = [...new Set([...m.exact, ...good(), ...m.near, ...bars, ...raw])].slice(0, 8);
+  shotRows(box, note + (list.length ? 'Mã đọc được trên tem:' : 'App không tự đọc được mã. Nhấn giữ ảnh để copy, hoặc bấm ⌨ Bàn phím để nhập.'), list, m.near);
 });
 
 /* ---------- Tải data ---------- */
