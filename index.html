@@ -135,6 +135,7 @@ body.check #res .empty{border-color:#99d5cf;color:#35605c}
 .ck-body .kv span,.ck-body .kv b{padding:8px 0;border-bottom:1px solid #edf0f4}
 .ck-body .kv span{color:#64748b}
 .ck-body .kv b{color:#0f172a}
+.ck-khach{--c:#1d4ed8}.h.ck-khach{border-color:#1d4ed8}
 .ck-used{--c:#15803d}.ck-ncc{--c:#6d28d9}.ck-cht{--c:#c2410c}.ck-alert{--c:#dc2626}.ck-none{--c:#991b1b}
 .ck-alert{box-shadow:0 0 0 4px rgba(220,38,38,.18)}
 .ck-sum{display:flex;align-items:center;justify-content:space-between;background:#e6f4f2;color:#0f4f4a;border-radius:12px;padding:10px 14px;margin-bottom:10px;font-weight:700}
@@ -321,7 +322,8 @@ function lookup(raw){
 /* ---------- CHECK HÀNG: mã job / IMEI / mã bill GNNB → Tồn ĐHT hay Tồn CHT ---------- */
 const SRC_DHT = 'TỒN ĐÃ HOÀN TẤT', SRC_CHT = 'TỒN CHƯA HOÀN TẤT';
 const CK = {   // kiểu kết quả: màu, biểu tượng, tiêu đề, câu đọc, nguồn tồn, nhãn lịch sử
-  cht:  {cls:'ck-cht',   color:'#c2410c', ico:'⏳', title:'HÀNG CHƯA HOÀN TẤT',    say:'Hàng chưa hoàn tất',    tag:SRC_CHT, hist:'Chưa hoàn tất'},
+  cht:  {cls:'ck-cht',   color:'#c2410c', ico:'⏳', title:'CHƯA HOÀN TẤT',         say:'Chưa hoàn tất',         tag:SRC_CHT, hist:'Chưa hoàn tất'},
+  khach:{cls:'ck-khach', color:'#1d4ed8', ico:'👤', title:'HÀNG KHÁCH ĐÃ HOÀN TẤT', say:'Hàng khách đã hoàn tất', tag:SRC_DHT, hist:'Hàng khách đã HT'},
   used: {cls:'ck-used',  color:'#15803d', ico:'✔',  title:'HÀNG ĐÃ SỬ DỤNG',       say:'Hàng đã sử dụng',       tag:SRC_DHT, hist:'Đã sử dụng'},
   ncc:  {cls:'ck-ncc',   color:'#6d28d9', ico:'↩',  title:'HÀNG TRẢ NHÀ CUNG CẤP', say:'Hàng trả nhà cung cấp', tag:SRC_DHT, hist:'Trả nhà cung cấp'},
   alert:{cls:'ck-alert', color:'#dc2626', ico:'⚠',  title:'CẢNH BÁO',              say:'Cảnh báo',              tag:SRC_DHT, hist:'Cảnh báo'},
@@ -329,8 +331,10 @@ const CK = {   // kiểu kết quả: màu, biểu tượng, tiêu đề, câu �
 };
 const ckCard = (K, body) => `<div class="ck ${K.cls}"><div class="ck-head"><div class="ck-ico">${K.ico}</div><div>
   <div class="ck-title">${K.title}</div>${K.tag ? `<div class="ck-src">${K.tag}</div>` : ''}</div></div><div class="ck-body">${body}</div></div>`;
-const CK_ORDER = ['alert', 'cht', 'ncc', 'used'];
+const CK_ORDER = ['alert', 'cht', 'khach', 'ncc', 'used'];
+const LOAI_KHACH = ['bao hanh hang', 'sua chua dich vu'];   // hàng khách: không xét đã sử dụng / trả NCC / cảnh báo
 function ckKind(r){                                // phân loại 1 máy tồn ĐHT
+  if (LOAI_KHACH.includes(normName(r.loaiJC))) return 'khach';
   if (normName(r.trangThai) === 'da su dung') return 'used';
   const nd = normName(r.noiDungHT);
   if (/tra nha cung cap|tra ncc/.test(nd)) return 'ncc';
